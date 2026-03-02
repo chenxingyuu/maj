@@ -1,0 +1,156 @@
+#include "score.h"
+#include <algorithm>
+
+namespace mahjong {
+
+int round_up_100(int p) {
+    return ((p + 99) / 100) * 100;
+}
+
+int calculate_fu(const Hand& hand, const WinDecomposition& dec,
+                 const WinContext& ctx, WaitType wait) {
+    int fu = 0;
+
+    // Base fu
+    if (ctx.win_type == WinType::Ron && ctx.is_menzen) {
+        fu = 30;
+    } else if (ctx.win_type == WinType::Tsumo) {
+        fu = 20;
+    } else {
+        fu = 30;
+    }
+
+    // Mentsu fu
+    for (auto& g : dec.groups) {
+        if (g.type == WinGroup::Shuntsu || g.type == WinGroup::Jantai) continue;
+        if (g.type == WinGroup::Koutsu) {
+            bool is_open_kou = false;
+            for (auto& m : ctx.open_melds) {
+                if (m.first_tile_type() == g.tile_type && m.type == MeldType::Pon) {
+                    is_open_kou = true;
+                    break;
+                }
+            }
+            int base = is_yaochuuhai(g.tile_type) ? 8 : 4;
+            if (is_open_kou) base /= 2;
+            fu += base;
+        }
+    }
+
+    // Kan fu from open melds
+    for (auto& m : ctx.open_melds) {
+        if (!m.is_kan()) continue;
+        int ft = m.first_tile_type();
+        int base = is_yaochuuhai(ft) ? 32 : 16;
+        if (m.type == MeldType::Minkan || m.type == MeldType::Kakan) base /= 2;
+        fu += base;
+    }
+
+    // Jantai fu
+    for (auto& g : dec.groups) {
+        if (g.type != WinGroup::Jantai) continue;
+        if (is_dragon(g.tile_type)) fu += 2;
+        if (g.tile_type == ctx.round_wind + kWindStart) fu += 2;
+        if (g.tile_type == ctx.seat_wind + kWindStart) fu += 2;
+    }
+
+    // Wait fu
+    if (wait == WaitType::Kanchan || wait == WaitType::Penchan || wait == WaitType::Tanki) {
+        fu += 2;
+    }
+
+    // Tsumo fu
+    if (ctx.win_type == WinType::Tsumo) {
+        fu += 2;
+    }
+
+    // Round up to next 10
+    fu = ((fu + 9) / 10) * 10;
+
+    // Special: pinfu tsumo = 20fu, pinfu ron = 30fu
+    // Open hand with no fu except base = minimum 30
+    if (fu < 30 && !ctx.is_menzen) fu = 30;
+
+    return fu;
+}
+
+int calculate_base_points(int han, int fu) {
+    if (han >= 78) return 8000 * 6;  // 6x yakuman
+    if (han >= 65) return 8000 * 5;
+    if (han >= 52) return 8000 * 4;
+    if (han >= 39) return 8000 * 3;
+    if (han >= 26) return 8000 * 2;  // double yakuman
+    if (han >= 13) return 8000;       // yakuman
+    if (han >= 11) return 6000;       // sanbaiman
+    if (han >= 8)  return 4000;       // baiman
+    if (han >= 6)  return 3000;       // haneman
+    if (han >= 5)  return 2000;       // mangan
+
+    int base = fu * (1 << (han + 2));
+    if (base >= 2000) return 2000;    // mangan
+    return base;
+}
+
+static std::string get_limit_name(int han, int fu) {
+    if (han >= 13) return "役満";
+    if (han >= 11) return "三倍満";
+    if (han >= 8)  return "倍満";
+    if (han >= 6)  return "跳満";
+    int base = fu * (1 << (han + 2));
+    if (han >= 5 || base >= 2000) return "満貫";
+    return "";
+}
+
+ScoreResult calculate_score(const BestYakuResult& yaku_result,
+                            const WinContext& ctx,
+                            bool is_dealer,
+                            int honba, int riichi_sticks) {
+    ScoreResult sr;
+    sr.han = yaku_result.eval.total_han;
+    sr.is_yakuman = yaku_result.eval.has_yakuman;
+    sr.yakuman_count = yaku_result.eval.yakuman_count;
+
+    if (sr.is_yakuman) {
+        sr.fu = 0;
+        sr.base_points = 8000 * sr.yakuman_count;
+    } else if (yaku_result.is_chiitoitsu) {
+        sr.fu = 25;
+        sr.base_points = calculate_base_points(sr.han, sr.fu);
+    } else {
+        sr.fu = calculate_fu(yaku_result.eval.yakus.empty() ?
+                             Hand() : Hand(), // placeholder
+                             yaku_result.decomposition, ctx, yaku_result.wait_type);
+        sr.base_points = calculate_base_points(sr.han, sr.fu);
+    }
+
+    sr.limit_name = sr.is_yakuman ? "役満" : get_limit_name(sr.han, sr.fu);
+
+    int honba_bonus = honba * 300;
+    int riichi_bonus = riichi_sticks * 1000;
+
+    if (is_dealer) {
+        if (ctx.win_type == WinType::Tsumo) {
+            sr.ko_payment = round_up_100(sr.base_points * 2);
+            sr.oya_payment = 0;
+            sr.total_points = sr.ko_payment * 3 + honba_bonus + riichi_bonus;
+        } else {
+            sr.total_points = round_up_100(sr.base_points * 6) + honba_bonus + riichi_bonus;
+            sr.ko_payment = 0;
+            sr.oya_payment = 0;
+        }
+    } else {
+        if (ctx.win_type == WinType::Tsumo) {
+            sr.ko_payment = round_up_100(sr.base_points);
+            sr.oya_payment = round_up_100(sr.base_points * 2);
+            sr.total_points = sr.ko_payment * 2 + sr.oya_payment + honba_bonus + riichi_bonus;
+        } else {
+            sr.total_points = round_up_100(sr.base_points * 4) + honba_bonus + riichi_bonus;
+            sr.ko_payment = 0;
+            sr.oya_payment = 0;
+        }
+    }
+
+    return sr;
+}
+
+} // namespace mahjong

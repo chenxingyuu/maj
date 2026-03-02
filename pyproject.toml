@@ -1,0 +1,27 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mahjong-rl"
+version = "0.1.0"
+description = "Japanese Mahjong engine for reinforcement learning"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "gymnasium>=0.29",
+]
+
+[project.optional-dependencies]
+train = [
+    "torch>=2.0",
+    "stable-baselines3>=2.0",
+    "tensorboard",
+]
+dev = [
+    "pytest",
+]
+
+[tool.scikit-build]
+cmake.args = ["-DBUILD_TESTS=OFF", "-DBUILD_PYTHON=ON"]
+wheel.packages = ["mahjong"]
