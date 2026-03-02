@@ -12,3 +12,4 @@ __pycache__/
 *.pyzz
 *.pywzz
 *.pyzzz
+.DS_Store
