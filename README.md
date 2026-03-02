@@ -1,25 +1,25 @@
 # Mahjong RL - 日本麻将强化学习
 
-Japanese Mahjong (Riichi Mahjong) game engine with Gymnasium RL environment for training AI agents.
+日本麻将（Riichi Mahjong）游戏引擎与 Gymnasium 环境，用于训练强化学习智能体。
 
-## Architecture
+## 架构
 
-- **C++ Core Engine** (`src/`): High-performance game logic including tile management, hand evaluation, shanten calculation, yaku detection, scoring, and full game flow
-- **Python Bindings** (`src/bindings.cpp`): pybind11 bridge exposing the C++ engine to Python
-- **Gymnasium Environment** (`mahjong/env.py`): Standard RL interface with observation encoding and action masking
-- **Training Pipeline** (`mahjong/train.py`): Self-play PPO training with evaluation
+- **C++ 核心引擎**（`src/`）：高性能游戏逻辑，实现摸打流程、手牌评估、向听计算、役种判定、得点结算以及完整对局流程。
+- **Python 绑定**（`src/bindings.cpp`）：通过 pybind11 将 C++ 引擎导出为 Python 模块 `mahjong_cpp`。
+- **Gymnasium 环境**（`mahjong/env.py`）：封装为标准 Gymnasium 接口，提供观测编码与动作掩码。
+- **训练流水线**（`mahjong/train.py`）：基于自博弈的 PPO 训练与评估脚本。
 
-## Features
+## 特性
 
-- Complete 4-player Riichi Mahjong rules
-- 40+ yaku detection including all yakuman
-- Fu/han/point scoring system
-- Hanchan (East+South) game flow with dealer rotation
-- Draw handling (exhaustive draw, nine terminals, etc.)
-- Riichi, ippatsu, dora, uradora support
-- Red dora (akadora) support
-- Action masking for valid move enforcement
-- ~161 discrete actions, ~7000+ dimensional observation space
+- 完整的 4 人立直麻将规则实现
+- 40+ 役／役满检测
+- 标准符数 / 番数得点系统
+- 东南战（半庄），带庄家轮转与本场数
+- 包含荒牌流局、九种九牌等流局处理
+- 支持立直、一发、Dora / Ura Dora
+- 支持赤宝牌（Akadora）
+- 动作掩码保证只输出合法动作
+- 约 161 维离散动作空间，约 7000+ 维观测空间
 
 ## 规则说明（C++ 引擎 `src/`）
 
