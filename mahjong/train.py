@@ -10,13 +10,8 @@ import torch.nn as nn
 from torch.distributions import Categorical
 
 from mahjong.env import MahjongEnv
-from mahjong.agents.random_agent import RandomAgent
 from mahjong.agents.rule_agent import RuleAgent
 from mahjong.models import MahjongNetCNN, MahjongNetTransformer
-
-
-# 向后兼容：默认导出的 MahjongNet 仍然是原始 CNN 版本
-MahjongNet = MahjongNetCNN
 
 
 class PPOBuffer:
