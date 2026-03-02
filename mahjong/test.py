@@ -13,7 +13,7 @@ from mahjong.env import (
     KYUSHU_ID,
     NUM_TILE_TYPES,
 )
-from mahjong.train import MahjongNet
+from mahjong.models import MahjongNetCNN
 
 
 def tile_type_to_str(tile_type):
@@ -81,7 +81,7 @@ def decode_action_id(action_id):
 class ModelAgent:
     def __init__(self, model_path, device="cpu"):
         self._device = device
-        self._model = MahjongNet().to(self._device)
+        self._model = MahjongNetCNN().to(self._device)
         state_dict = torch.load(model_path, map_location=self._device)
         self._model.load_state_dict(state_dict)
         self._model.eval()

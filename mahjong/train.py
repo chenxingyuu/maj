@@ -9,87 +9,14 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
-from mahjong.env import MahjongEnv, ACTION_SPACE_N, OBS_CHANNELS, NUM_TILE_TYPES, OBS_GLOBAL_SIZE
+from mahjong.env import MahjongEnv
 from mahjong.agents.random_agent import RandomAgent
 from mahjong.agents.rule_agent import RuleAgent
+from mahjong.models import MahjongNetCNN, MahjongNetTransformer
 
 
-class MahjongNet(nn.Module):
-    """Policy-value network for Mahjong, with a lightweight Transformer over tile sequence."""
-
-    def __init__(
-        self,
-        spatial_channels=OBS_CHANNELS,
-        global_size=OBS_GLOBAL_SIZE,
-        action_size=ACTION_SPACE_N,
-        hidden=256,
-        transformer_dim=128,
-        transformer_heads=4,
-        transformer_layers=2,
-    ):
-        super().__init__()
-
-        # 将 (C, 34, 4) 视作长度为 34 的“牌序列”，每个 token 的特征维为 C*4，
-        # 先线性映射到 transformer_dim，再加上按牌种索引的 position embedding。
-        self._spatial_channels = spatial_channels
-        self._tile_feature_dim = spatial_channels * 4
-        self._transformer_dim = transformer_dim
-
-        self.tile_embed = nn.Linear(self._tile_feature_dim, transformer_dim)
-        self.pos_embed = nn.Embedding(NUM_TILE_TYPES, transformer_dim)
-
-        encoder_layer = nn.TransformerEncoderLayer(
-            d_model=transformer_dim,
-            nhead=transformer_heads,
-            dim_feedforward=transformer_dim * 2,
-            batch_first=True,
-        )
-        self.spatial_encoder = nn.TransformerEncoder(
-            encoder_layer,
-            num_layers=transformer_layers,
-        )
-
-        self.global_encoder = nn.Sequential(
-            nn.Linear(global_size, 64),
-            nn.ReLU(),
-        )
-        self.shared = nn.Sequential(
-            nn.Linear(transformer_dim + 64, hidden),
-            nn.ReLU(),
-        )
-        self.policy_head = nn.Linear(hidden, action_size)
-        self.value_head = nn.Linear(hidden, 1)
-
-    def forward(self, spatial, global_feat, action_mask=None):
-        # spatial: (B, C, 34, 4)
-        batch_size = spatial.shape[0]
-
-        # 重新排列为 (B, 34, C * 4)，每个牌种一个 token
-        x = spatial.view(batch_size, self._spatial_channels, NUM_TILE_TYPES, 4)
-        x = x.permute(0, 2, 1, 3).contiguous()  # (B, 34, C, 4)
-        x = x.view(batch_size, NUM_TILE_TYPES, self._tile_feature_dim)
-
-        # token embedding + position embedding
-        x = self.tile_embed(x)  # (B, 34, transformer_dim)
-        pos_ids = torch.arange(NUM_TILE_TYPES, device=spatial.device).unsqueeze(0).expand(
-            batch_size, NUM_TILE_TYPES
-        )
-        x = x + self.pos_embed(pos_ids)
-
-        # 轻量级 Transformer 编码
-        x = self.spatial_encoder(x)  # (B, 34, transformer_dim)
-        # 简单地对 34 个 token 做平均池化，得到局面表示
-        s = x.mean(dim=1)  # (B, transformer_dim)
-
-        g = self.global_encoder(global_feat)
-        h = self.shared(torch.cat([s, g], dim=-1))
-        logits = self.policy_head(h)
-
-        if action_mask is not None:
-            logits = logits.masked_fill(action_mask == 0, float("-inf"))
-
-        value = self.value_head(h).squeeze(-1)
-        return logits, value
+# 向后兼容：默认导出的 MahjongNet 仍然是原始 CNN 版本
+MahjongNet = MahjongNetCNN
 
 
 class PPOBuffer:
@@ -309,6 +236,13 @@ def main():
     parser.add_argument("--eval-games", type=int, default=20)
     parser.add_argument("--save-dir", type=str, default="checkpoints")
     parser.add_argument("--device", type=str, default="cpu")
+    parser.add_argument(
+        "--model-type",
+        type=str,
+        default="cnn",
+        choices=["cnn", "transformer"],
+        help="选择使用的网络结构：cnn 或 transformer",
+    )
     args = parser.parse_args()
 
     device = args.device
@@ -316,7 +250,11 @@ def main():
         device = "mps" if torch.backends.mps.is_available() else "cpu"
 
     env = MahjongEnv()
-    model = MahjongNet().to(device)
+    if args.model_type == "cnn":
+        model_cls = MahjongNetCNN
+    else:
+        model_cls = MahjongNetTransformer
+    model = model_cls().to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     opponents = [RuleAgent(seed=i) for i in range(3)]
