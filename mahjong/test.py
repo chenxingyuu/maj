@@ -1,4 +1,5 @@
 import torch
+from loguru import logger
 
 from mahjong.env import (
     MahjongEnv,
@@ -126,14 +127,14 @@ def main():
         desc = decode_action_id(action)
         hand_tiles = extract_hand_tile_types(obs)
         hand_str = "".join(tile_type_to_str(t) for t in hand_tiles)
-        print(
+        logger.info(
             f"step={step}, player={current_player}, 手牌={hand_str}, action_id={action}, desc={desc}"
         )
         obs, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
         step += 1
 
-    print(f"最终点数: {info['scores']}")
+    logger.info(f"最终点数: {info['scores']}")
 
 
 if __name__ == "__main__":

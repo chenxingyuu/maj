@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+from loguru import logger
 from torch.distributions import Categorical
 
 from mahjong.env import MahjongEnv
@@ -121,8 +122,17 @@ def self_play_collect(env, model, buffer, opponents, device="cpu"):
             done = terminated or truncated
 
 
-def ppo_update(model, optimizer, buffer, epochs=4, clip_eps=0.2, vf_coef=0.5,
-               ent_coef=0.01, device="cpu"):
+def ppo_update(
+    model,
+    optimizer,
+    buffer,
+    epochs=4,
+    clip_eps=0.2,
+    vf_coef=0.5,
+    ent_coef=0.01,
+    batch_size=256,
+    device="cpu",
+):
     """PPO policy gradient update."""
     data = buffer.get_tensors(device)
     n = data["actions"].shape[0]
@@ -136,12 +146,12 @@ def ppo_update(model, optimizer, buffer, epochs=4, clip_eps=0.2, vf_coef=0.5,
     entropy_sum = 0.0
     updates = 0
 
-    batch_size = min(256, n)
+    effective_batch_size = min(batch_size, n)
 
     for _ in range(epochs):
         indices = torch.randperm(n, device=device)
-        for start in range(0, n, batch_size):
-            end = min(start + batch_size, n)
+        for start in range(0, n, effective_batch_size):
+            end = min(start + effective_batch_size, n)
             idx = indices[start:end]
 
             logits, values = model(data["spatial"][idx], data["global_feat"][idx],
@@ -227,6 +237,11 @@ def main():
     parser.add_argument("--games-per-iter", type=int, default=10)
     parser.add_argument("--buffer-size", type=int, default=4096)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--ppo-epochs", type=int, default=4)
+    parser.add_argument("--clip-eps", type=float, default=0.2)
+    parser.add_argument("--vf-coef", type=float, default=0.5)
+    parser.add_argument("--ent-coef", type=float, default=0.01)
+    parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--eval-interval", type=int, default=50)
     parser.add_argument("--eval-games", type=int, default=20)
     parser.add_argument("--save-dir", type=str, default="checkpoints")
@@ -257,8 +272,8 @@ def main():
     save_dir = Path(args.save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Training on device: {device}")
-    print(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
+    logger.info(f"Training on device: {device}")
+    logger.info(f"Model parameters: {sum(p.numel() for p in model.parameters()):,}")
 
     best_win_rate = 0.0
 
@@ -271,34 +286,51 @@ def main():
                 break
             self_play_collect(env, model, buffer, opponents, device)
 
-        stats = ppo_update(model, optimizer, buffer, device=device)
+        stats = ppo_update(
+            model,
+            optimizer,
+            buffer,
+            epochs=args.ppo_epochs,
+            clip_eps=args.clip_eps,
+            vf_coef=args.vf_coef,
+            ent_coef=args.ent_coef,
+            batch_size=args.batch_size,
+            device=device,
+        )
         elapsed = time.time() - t0
 
         if (iteration + 1) % 10 == 0:
-            print(f"Iter {iteration + 1:4d} | "
-                  f"samples={len(buffer.actions):5d} | "
-                  f"loss={stats.get('loss', 0):.4f} | "
-                  f"entropy={stats.get('entropy', 0):.4f} | "
-                  f"time={elapsed:.1f}s")
+            logger.info(
+                f"Iter {iteration + 1:4d} | "
+                f"samples={len(buffer.actions):5d} | "
+                f"loss={stats.get('loss', 0):.4f} | "
+                f"entropy={stats.get('entropy', 0):.4f} | "
+                f"time={elapsed:.1f}s"
+            )
 
         if (iteration + 1) % args.eval_interval == 0:
             eval_result = evaluate(env, model, opponents, n_games=args.eval_games, device=device)
-            print(f"  EVAL: avg_reward={eval_result['avg_reward']:.4f} | "
-                  f"win_rate={eval_result['win_rate']:.2%}")
+            logger.info(
+                f"  EVAL: avg_reward={eval_result['avg_reward']:.4f} | "
+                f"win_rate={eval_result['win_rate']:.2%}"
+            )
 
             if eval_result["win_rate"] > best_win_rate:
                 best_win_rate = eval_result["win_rate"]
                 torch.save(model.state_dict(), save_dir / "best_model.pt")
-                print(f"  New best model saved (win_rate={best_win_rate:.2%})")
+                logger.info(f"  New best model saved (win_rate={best_win_rate:.2%})")
 
         if (iteration + 1) % 100 == 0:
-            torch.save({
-                "iteration": iteration + 1,
-                "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": optimizer.state_dict(),
-            }, save_dir / f"checkpoint_{iteration + 1}.pt")
+            torch.save(
+                {
+                    "iteration": iteration + 1,
+                    "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                },
+                save_dir / f"checkpoint_{iteration + 1}.pt",
+            )
 
-    print("Training complete!")
+    logger.info("Training complete!")
     torch.save(model.state_dict(), save_dir / "final_model.pt")
 
 
