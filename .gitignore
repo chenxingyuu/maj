@@ -14,3 +14,4 @@ __pycache__/
 *.pywzz
 *.pyzzz
 .DS_Store
+*.so
