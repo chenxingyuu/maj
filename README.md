@@ -172,22 +172,28 @@
 
 ## Quick Start
 
+### 环境要求
+
+- [uv](https://docs.astral.sh/uv/)（用于创建虚拟环境与安装依赖）。安装示例：
+
+  ```bash
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  ```
+
 ### Build
 
 ```bash
-# Create virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
+# 使用 uv 创建虚拟环境并安装依赖（含训练与开发依赖）
+uv venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+uv sync --extra train --extra dev
 
-# Install dependencies
-pip install numpy gymnasium torch pybind11 scikit-build-core pytest
-
-# Build C++ engine
+# 编译 C++ 引擎
 cmake -S . -B build -DBUILD_PYTHON=ON -DBUILD_TESTS=ON \
   -Dpybind11_DIR=$(python -c "import pybind11; print(pybind11.get_cmake_dir())")
 cmake --build build -j$(nproc)
 
-# Copy the compiled module
+# 复制编译好的模块
 cp build/src/mahjong_cpp*.so .
 ```
 

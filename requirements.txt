@@ -1,7 +1,0 @@
-numpy>=1.24
-gymnasium>=0.29
-torch>=2.0
-stable-baselines3>=2.0
-tensorboard
-pettingzoo>=1.24
-pytest

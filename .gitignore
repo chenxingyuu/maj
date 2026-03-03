@@ -1,6 +1,7 @@
 build/
 checkpoints/
 .venv/
+.idea/
 .pytest_cache/
 __pycache__/
 *.pyc
