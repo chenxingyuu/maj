@@ -37,6 +37,9 @@ public:
     // 手牌总张数。
     int total() const;
 
+    // 以可读字符串形式展示当前手牌（按 tile_type 从小到大展开）。
+    std::string to_string() const;
+
     const std::array<int, kNumTileTypes>& tiles() const { return tiles_; }
 
     // 综合三种形态（一般型 / 七对子 / 国士无双）的最小向听数。
@@ -54,7 +57,8 @@ public:
 
     // 是否听牌 / 是否已经和牌。
     bool is_tenpai() const { return shanten() == 0; }
-    bool is_agari() const { return shanten() == -1; }
+    // 是否已经和牌（精确判断，会枚举 4 面子 + 1 将 / 七对子 / 国士无双）。
+    bool is_agari() const;
 
     // 当前闭手（未指定副露）的全部听牌种类。
     std::vector<int> waiting_tiles() const;
@@ -74,9 +78,19 @@ private:
     // has_jantai: 是否已经选定将牌。
     // best     : 目前为止找到的最小向听数。
     void scan_regular(int pos, int mentsu, int partial, bool has_jantai, int& best) const;
+    // 带有最大面子数限制的一般型向听搜索函数，用于已有副露时的计算。
+    // max_mentsu: 总面子数上限（通常为 4，用于 4 面子 + 1 将）。
+    void scan_regular_with_limit(int pos, int mentsu, int partial,
+                                 bool has_jantai, int max_mentsu,
+                                 int& best) const;
     // 递归枚举所有和牌分解（4 面子 + 1 将牌）。
     void find_decompositions(int pos, std::vector<WinGroup>& current,
                              bool has_jantai, std::vector<WinDecomposition>& results) const;
+
+    // 判断在给定副露数 open_melds 下，当前闭手是否能组成一般型 4 面子 + 1 将。
+    bool is_agari_regular_with_open(int open_melds) const;
+    bool can_form_regular_with_open(int pos, int mentsu,
+                                    bool has_jantai, int open_melds) const;
 
     // 工作数组：用于向听/分解计算时暂存牌张，避免修改原始手牌。
     mutable std::array<int, kNumTileTypes> work_{};

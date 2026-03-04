@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <iostream>
 #include "tile.h"
 #include "yaku.h"
 
@@ -21,6 +22,29 @@ static bool has_yaku(const std::vector<YakuResult>& yakus, Yaku y, int tile_type
     return false;
 }
 
+// 调试用：打印手牌、和牌方式以及命中的全部役种。
+static void debug_print_hand_yakus(const char* label,
+                                   const Hand& h,
+                                   const BestYakuResult& best,
+                                   const WinContext& ctx) {
+    std::cout << "[" << label << "] hand = " << h.to_string() << std::endl;
+    std::cout << "[" << label << "] win_type="
+              << (ctx.win_type == WinType::Tsumo ? "Tsumo" : "Ron")
+              << " win_tile=" << ((ctx.win_tile >= 0 && ctx.win_tile < kNumTileTypes)
+                                   ? tile_type_to_string(ctx.win_tile)
+                                   : std::string("unknown"))
+              << " round_wind=" << tile_type_to_string(kWindStart + ctx.round_wind)
+              << " seat_wind=" << tile_type_to_string(kWindStart + ctx.seat_wind)
+              << std::endl;
+    std::cout << "[" << label << "] yakus:";
+    for (const auto& y : best.eval.yakus) {
+        std::cout << " " << y.name << "(" << y.han;
+        if (y.is_yakuman) std::cout << ",yakuman";
+        std::cout << ")";
+    }
+    std::cout << std::endl;
+}
+
 // 测试平和。
 TEST(YakuTest, Pinfu) {
     // 123m 456m 789s 23p + 1p(win) + pair 5s
@@ -34,9 +58,11 @@ TEST(YakuTest, Pinfu) {
     ctx.seat_wind = 1;  // South (not East, so 5s pair is not yakuhai)
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Pinfu", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Pinfu));
 }
 
+// 测试断么九。
 TEST(YakuTest, Tanyao) {
     // 234m 567m 345p 678s 55s
     Hand h = make_hand({1,2,3, 4,5,6, 11,12,13, 23,24,25, 22,22});
@@ -49,9 +75,11 @@ TEST(YakuTest, Tanyao) {
     ctx.seat_wind = 0;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Tanyao", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Tanyao));
 }
 
+// 测试对对和。
 TEST(YakuTest, Toitoi) {
     // 111m 222p 333s EEE + NN, win_tile=East via Ron
     // Ron on koutsu makes it open -> 3 ankou, not suuankou
@@ -65,6 +93,7 @@ TEST(YakuTest, Toitoi) {
     ctx.seat_wind = 1;   // South seat, so East is not seat wind
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Toitoi", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Toitoi));
 }
 
@@ -88,24 +117,49 @@ TEST(YakuTest, Chinitsu) {
     ctx.seat_wind = 1;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Chinitsu", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chinitsu));
 }
 
+// 国士无双（非十三面待ち）：win_tile 选择某个单张，而对子在其它牌上。
 TEST(YakuTest, Kokushi) {
     Hand h;
     for (int i = 0; i < kNumYaochuu; i++) {
         h.add(kYaochuuTypes[i]);
     }
-    h.add(0); // duplicate 1m
+    h.add(0); // extra 1m, pair is 1m
     EXPECT_TRUE(h.is_agari());
 
     WinContext ctx;
-    ctx.win_tile = 0;
+    ctx.win_tile = kYaochuuTypes[1]; // 例如 9m：手里只有 1 张 -> 非十三面待ち
     ctx.win_type = WinType::Tsumo;
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Kokushi", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Kokushi));
+    EXPECT_TRUE(best.is_kokushi);
+}
+
+// 国士无双十三面待ち：win_tile 选择成对子那一张。
+TEST(YakuTest, Kokushi13) {
+    Hand h;
+    for (int i = 0; i < kNumYaochuu; i++) {
+        h.add(kYaochuuTypes[i]);
+    }
+    h.add(0); // extra 1m
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 0; // 1m：在最终手牌中是 2 张 -> 十三面待ち判定
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Kokushi13", h, best, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Kokushi13));
     EXPECT_TRUE(best.is_kokushi);
 }
 
@@ -120,10 +174,12 @@ TEST(YakuTest, Chiitoitsu) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Chiitoitsu", h, best, ctx);
     EXPECT_TRUE(best.is_chiitoitsu);
     EXPECT_GE(best.eval.total_han, 2);
 }
 
+// 测试立直。
 TEST(YakuTest, Riichi) {
     Hand h = make_hand({0,1,2, 3,4,5, 6,7,8, 9,10,11, 18,18});
     WinContext ctx;
@@ -133,6 +189,7 @@ TEST(YakuTest, Riichi) {
     ctx.is_riichi = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Riichi", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Riichi));
 }
 
@@ -150,6 +207,7 @@ TEST(YakuTest, YakuhaiDragon) {
     ctx.seat_wind = 1;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("YakuhaiDragon", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Yakuhai, kHaku));
 }
 
@@ -167,6 +225,7 @@ TEST(YakuTest, YakuhaiRoundAndSeatWind) {
     ctx.seat_wind = 1;    // 南家 -> 南刻为自风
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("YakuhaiRoundAndSeatWind", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::RoundWind, kWindStart + ctx.round_wind));
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::SeatWind, kWindStart + ctx.seat_wind));
 }
@@ -183,6 +242,7 @@ TEST(YakuTest, Iipeikou) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Iipeikou", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Iipeikou));
 }
 
@@ -193,11 +253,12 @@ TEST(YakuTest, Ryanpeikou) {
     EXPECT_TRUE(h.is_agari());
 
     WinContext ctx;
-    ctx.win_tile = 13;
+    ctx.win_tile = 5;
     ctx.win_type = WinType::Tsumo;
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Ryanpeikou", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ryanpeikou));
 }
 
@@ -213,6 +274,7 @@ TEST(YakuTest, SanshokuDoujun) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("SanshokuDoujun", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::SanshokuDoujun));
 }
 
@@ -228,6 +290,7 @@ TEST(YakuTest, Ikkitsuukan) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Ikkitsuukan", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ikkitsuukan));
 }
 
@@ -243,6 +306,7 @@ TEST(YakuTest, Sanankou) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Sanankou", h, best, ctx);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Sanankou));
 }
 
@@ -258,6 +322,7 @@ TEST(YakuTest, Daisangen) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Daisangen", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Daisangen));
 }
@@ -278,6 +343,7 @@ TEST(YakuTest, Shousuushii) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Shousuushii", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Shousuushii));
 }
@@ -298,6 +364,7 @@ TEST(YakuTest, Daisuushii) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Daisuushii", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Daisuushii));
 }
@@ -314,6 +381,7 @@ TEST(YakuTest, Chinroutou) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Chinroutou", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chinroutou));
 }
@@ -330,6 +398,7 @@ TEST(YakuTest, Ryuisou) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Ryuisou", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ryuuiisou));
 }
@@ -352,6 +421,7 @@ TEST(YakuTest, Chuurenpoutou) {
     ctx.is_menzen = true;
 
     auto best = find_best_yaku(h, ctx);
+    debug_print_hand_yakus("Chuurenpoutou", h, best, ctx);
     EXPECT_TRUE(best.eval.has_yakuman);
     EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::ChuurenPoutou));
 }
@@ -369,6 +439,7 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         ctx.is_menzen = true;
         ctx.is_tenhou = true;
         auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("Tenhou", h, best, ctx);
         EXPECT_TRUE(best.eval.has_yakuman);
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Tenhou));
     }
@@ -381,6 +452,7 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         ctx.is_menzen = true;
         ctx.is_chiihou = true;
         auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("Chiihou", h, best, ctx);
         EXPECT_TRUE(best.eval.has_yakuman);
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chiihou));
     }
@@ -394,6 +466,7 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         ctx.is_rinshan = true;
 
         auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("Rinshan", h, best, ctx);
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::RinshanKaihou));
     }
 
@@ -405,6 +478,7 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         ctx.is_menzen = true;
         ctx.is_haitei = true;
         auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("Haitei", h, best, ctx);
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Haitei));
     }
 
@@ -416,6 +490,7 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         ctx.is_menzen = true;
         ctx.is_houtei = true;
         auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("Houtei", h, best, ctx);
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Houtei));
     }
 }
