@@ -3,6 +3,7 @@
 
 using namespace mahjong;
 
+// 测试手牌的基本操作。
 TEST(HandTest, BasicOperations) {
     Hand h;
     EXPECT_EQ(h.total(), 0);
@@ -15,6 +16,7 @@ TEST(HandTest, BasicOperations) {
     EXPECT_EQ(h.count(0), 1);
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenEmptyish) {
     Hand h;
     // 13 isolated tiles
@@ -26,6 +28,7 @@ TEST(HandTest, ShantenEmptyish) {
     EXPECT_LE(h.shanten(), 8);
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenCompleteHand) {
     Hand h;
     // 123m 456m 789m 123p 11p
@@ -62,6 +65,7 @@ TEST(HandTest, ShantenCompleteHand) {
     EXPECT_EQ(h2.shanten(), 0);
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenTenpai) {
     Hand h;
     // Classic tenpai: 123m 456p 789s 11z + wait
@@ -75,6 +79,7 @@ TEST(HandTest, ShantenTenpai) {
     EXPECT_EQ(h.shanten(), 0);
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenAgari) {
     Hand h;
     // Complete hand: 123m 456m 789m 123p 11s
@@ -88,6 +93,7 @@ TEST(HandTest, ShantenAgari) {
     EXPECT_TRUE(h.is_agari());
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenChiitoitsu) {
     Hand h;
     // 7 pairs: 11m 22m 33m 44m 55p 66p 77s
@@ -102,6 +108,7 @@ TEST(HandTest, ShantenChiitoitsu) {
     EXPECT_EQ(h.shanten(), -1);
 }
 
+// 测试手牌的向听数计算。
 TEST(HandTest, ShantenKokushi) {
     Hand h;
     // Kokushi: all 13 unique yaochuu + 1 duplicate
@@ -113,6 +120,7 @@ TEST(HandTest, ShantenKokushi) {
     EXPECT_EQ(h.shanten(), -1);
 }
 
+// 测试手牌的听牌计算。
 TEST(HandTest, WaitingTiles) {
     Hand h;
     // 123m 456m 789m EE + 45p = tenpai waiting 3p or 6p
@@ -131,6 +139,7 @@ TEST(HandTest, WaitingTiles) {
     EXPECT_TRUE(has_6p);
 }
 
+// 测试手牌的和牌分解。
 TEST(HandTest, Decompose) {
     Hand h;
     // 123m 456m 789m 123p 11s

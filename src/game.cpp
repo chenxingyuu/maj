@@ -54,7 +54,7 @@ std::array<int, 4> Game::get_scores() const {
     return {players_[0].score, players_[1].score, players_[2].score, players_[3].score};
 }
 
-// -------- Round lifecycle --------
+// -------- 一局（Round）的生命周期 --------
 
 void Game::start_round() {
     wall_ = Wall();
@@ -109,7 +109,7 @@ void Game::do_draw(int player) {
     phase_ = Phase::AFTER_DRAW;
 }
 
-// -------- Action generation --------
+// -------- 合法动作生成（摸牌后/打牌后）--------
 
 void Game::generate_draw_actions(int player) {
     legal_actions_.clear();
@@ -943,8 +943,11 @@ std::vector<int> Game::ron_waiting_tiles(int player) const {
 
 WinContext Game::build_win_context(int player, int win_tile_type, WinType win_type) const {
     WinContext ctx;
+    // 和牌方式：自摸 / 荣和。
     ctx.win_type = win_type;
+    // 和牌所用的牌的牌种类（0..33）。
     ctx.win_tile = win_tile_type;
+    // 
     ctx.round_wind = round_wind_;
     ctx.seat_wind = players_[player].seat_wind;
     ctx.is_menzen = players_[player].is_menzen();

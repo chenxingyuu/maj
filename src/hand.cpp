@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 
+// 手牌相关的算法实现：向听数计算、听牌枚数、和牌分解等。
 namespace mahjong {
 
 Hand::Hand() {

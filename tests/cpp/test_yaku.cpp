@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "tile.h"
 #include "yaku.h"
 
 using namespace mahjong;
@@ -9,6 +10,18 @@ static Hand make_hand(std::initializer_list<int> types) {
     return h;
 }
 
+// 检查役种列表中是否包含指定役；tile_type >= 0 时用于役牌/場風/自風（与 yaku_name 生成名一致）。
+static bool has_yaku(const std::vector<YakuResult>& yakus, Yaku y, int tile_type = -1) {
+    std::string expected = yaku_name(y);
+    if (tile_type >= 0)
+        expected += ":" + tile_type_to_string(tile_type);
+    for (const auto& r : yakus) {
+        if (r.name == expected) return true;
+    }
+    return false;
+}
+
+// 测试平和。
 TEST(YakuTest, Pinfu) {
     // 123m 456m 789s 23p + 1p(win) + pair 5s
     Hand h = make_hand({0,1,2, 3,4,5, 24,25,26, 10,11, 22,22, 9});
@@ -21,11 +34,7 @@ TEST(YakuTest, Pinfu) {
     ctx.seat_wind = 1;  // South (not East, so 5s pair is not yakuhai)
 
     auto best = find_best_yaku(h, ctx);
-    bool has_pinfu = false;
-    for (auto& y : best.eval.yakus) {
-        if (y.name == "平和") has_pinfu = true;
-    }
-    EXPECT_TRUE(has_pinfu);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Pinfu));
 }
 
 TEST(YakuTest, Tanyao) {
@@ -40,11 +49,7 @@ TEST(YakuTest, Tanyao) {
     ctx.seat_wind = 0;
 
     auto best = find_best_yaku(h, ctx);
-    bool has_tanyao = false;
-    for (auto& y : best.eval.yakus) {
-        if (y.name == "断么九") has_tanyao = true;
-    }
-    EXPECT_TRUE(has_tanyao);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Tanyao));
 }
 
 TEST(YakuTest, Toitoi) {
@@ -60,11 +65,7 @@ TEST(YakuTest, Toitoi) {
     ctx.seat_wind = 1;   // South seat, so East is not seat wind
 
     auto best = find_best_yaku(h, ctx);
-    bool has_toitoi = false;
-    for (auto& y : best.eval.yakus) {
-        if (y.name == "対対和") has_toitoi = true;
-    }
-    EXPECT_TRUE(has_toitoi);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Toitoi));
 }
 
 TEST(YakuTest, Chinitsu) {
@@ -87,11 +88,7 @@ TEST(YakuTest, Chinitsu) {
     ctx.seat_wind = 1;
 
     auto best = find_best_yaku(h, ctx);
-    bool has_chinitsu = false;
-    for (auto& y : best.eval.yakus) {
-        if (y.name == "清一色") has_chinitsu = true;
-    }
-    EXPECT_TRUE(has_chinitsu);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chinitsu));
 }
 
 TEST(YakuTest, Kokushi) {
@@ -136,9 +133,289 @@ TEST(YakuTest, Riichi) {
     ctx.is_riichi = true;
 
     auto best = find_best_yaku(h, ctx);
-    bool has_riichi = false;
-    for (auto& y : best.eval.yakus) {
-        if (y.name == "立直") has_riichi = true;
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Riichi));
+}
+
+// 役牌（龙牌）：白白白
+TEST(YakuTest, YakuhaiDragon) {
+    // 123m 456m 789m 白白白 55p
+    Hand h = make_hand({0,1,2, 3,4,5, 6,7,8, 31,31,31, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;                // 5p
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+    ctx.round_wind = 0;
+    ctx.seat_wind = 1;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Yakuhai, kHaku));
+}
+
+// 役牌（场风 + 自风）：用不含役满的手牌，确保会走到场风/自风判定
+// 111m 234m EEE SSS 55p（东刻+南刻，无四暗刻，引擎不会在役满处提前 return）
+TEST(YakuTest, YakuhaiRoundAndSeatWind) {
+    Hand h = make_hand({0,0,0, 1,2,3, kEast,kEast,kEast, kSouth,kSouth,kSouth, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+    ctx.round_wind = 0;   // 东场 -> 东刻为场风
+    ctx.seat_wind = 1;    // 南家 -> 南刻为自风
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::RoundWind, kWindStart + ctx.round_wind));
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::SeatWind, kWindStart + ctx.seat_wind));
+}
+
+// 一盃口：同花色两个完全相同的顺子
+TEST(YakuTest, Iipeikou) {
+    // 123m 123m 456m 789m 55p
+    Hand h = make_hand({0,1,2, 0,1,2, 3,4,5, 6,7,8, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Iipeikou));
+}
+
+// 二盃口：同花色两个一盃口
+TEST(YakuTest, Ryanpeikou) {
+    // 123m 123m 456m 456m 55p
+    Hand h = make_hand({0,1,2, 0,1,2, 3,4,5, 3,4,5, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ryanpeikou));
+}
+
+// 三色同顺：三门花色中相同数字的顺子
+TEST(YakuTest, SanshokuDoujun) {
+    // 123m 123p 123s 456m 55p
+    Hand h = make_hand({0,1,2, 9,10,11, 18,19,20, 3,4,5, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::SanshokuDoujun));
+}
+
+// 一气通贯：同一花色 123/456/789
+TEST(YakuTest, Ikkitsuukan) {
+    // 123m 456m 789m 111p 22p
+    Hand h = make_hand({0,1,2, 3,4,5, 6,7,8, 9,9,9, 10,10});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 10;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ikkitsuukan));
+}
+
+// 三暗刻：三个暗刻
+TEST(YakuTest, Sanankou) {
+    // 111m 222m 111p 456m 55p
+    Hand h = make_hand({0,0,0, 1,1,1, 9,9,9, 3,4,5, 13,13});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 13;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Sanankou));
+}
+
+// 大三元：三种三元牌刻子
+TEST(YakuTest, Daisangen) {
+    // 白白白 發發發 中中中 123m 22p
+    Hand h = make_hand({31,31,31, 32,32,32, 33,33,33, 0,1,2, 10,10});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 10;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Daisangen));
+}
+
+// 小四喜：三风刻 + 一风将
+TEST(YakuTest, Shousuushii) {
+    // EEE SSS WWW NN 123m
+    Hand h = make_hand({kEast,kEast,kEast,
+                        kSouth,kSouth,kSouth,
+                        kWest,kWest,kWest,
+                        kNorth,kNorth,
+                        0,1,2});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 0;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Shousuushii));
+}
+
+// 大四喜：四风刻
+TEST(YakuTest, Daisuushii) {
+    // EEE SSS WWW NNN 11m
+    Hand h = make_hand({kEast,kEast,kEast,
+                        kSouth,kSouth,kSouth,
+                        kWest,kWest,kWest,
+                        kNorth,kNorth,kNorth,
+                        0,0});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 0;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Daisuushii));
+}
+
+// 清老头：全部由数牌的幺九牌组成
+TEST(YakuTest, Chinroutou) {
+    // 111m 999m 111p 111s 99s
+    Hand h = make_hand({0,0,0, 8,8,8, 9,9,9, 18,18,18, 26,26});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 26;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chinroutou));
+}
+
+// 緑一色：全部由绿牌（23468索 + 發）组成
+TEST(YakuTest, Ryuisou) {
+    // 222s 333s 666s 888s 發發
+    Hand h = make_hand({19,19,19, 20,20,20, 23,23,23, 25,25,25, 32,32});
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    ctx.win_tile = 32;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Ryuuiisou));
+}
+
+// 九莲宝灯（非纯正）
+TEST(YakuTest, Chuurenpoutou) {
+    Hand h;
+    // 万子：1m x4, 2-8m 各1张, 9m x3
+    h.add(0); h.add(0); h.add(0); h.add(0);          // 1m x4
+    h.add(1); h.add(2); h.add(3); h.add(4);         // 2m-5m
+    h.add(5); h.add(6); h.add(7);                   // 6m-8m
+    h.add(8); h.add(8); h.add(8);                   // 9m x3
+    EXPECT_EQ(h.total(), 14);
+    EXPECT_TRUE(h.is_agari());
+
+    WinContext ctx;
+    // 选择 9m 作为和牌，额外牌在 1m，触发普通九莲宝灯
+    ctx.win_tile = 8;
+    ctx.win_type = WinType::Tsumo;
+    ctx.is_menzen = true;
+
+    auto best = find_best_yaku(h, ctx);
+    EXPECT_TRUE(best.eval.has_yakuman);
+    EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::ChuurenPoutou));
+}
+
+// 天和 / 地和 以及部分场况役（岭上 / 海底 / 河底）
+TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
+    Hand h = make_hand({0,1,2, 3,4,5, 6,7,8, 9,10,11, 18,18});
+    EXPECT_TRUE(h.is_agari());
+
+    // 天和
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Tsumo;
+        ctx.is_menzen = true;
+        ctx.is_tenhou = true;
+        auto best = find_best_yaku(h, ctx);
+        EXPECT_TRUE(best.eval.has_yakuman);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Tenhou));
     }
-    EXPECT_TRUE(has_riichi);
+
+    // 地和（役满，判定后直接 return，不会同时加岭上/海底）
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Tsumo;
+        ctx.is_menzen = true;
+        ctx.is_chiihou = true;
+        auto best = find_best_yaku(h, ctx);
+        EXPECT_TRUE(best.eval.has_yakuman);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Chiihou));
+    }
+
+    // 岭上开花（单独测，不与地和同局）
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Tsumo;
+        ctx.is_menzen = true;
+        ctx.is_rinshan = true;
+
+        auto best = find_best_yaku(h, ctx);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::RinshanKaihou));
+    }
+
+    // 海底摸月（自摸时）
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Tsumo;
+        ctx.is_menzen = true;
+        ctx.is_haitei = true;
+        auto best = find_best_yaku(h, ctx);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Haitei));
+    }
+
+    // 河底捞鱼（荣和）
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Ron;
+        ctx.is_menzen = true;
+        ctx.is_houtei = true;
+        auto best = find_best_yaku(h, ctx);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Houtei));
+    }
 }

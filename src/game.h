@@ -12,24 +12,32 @@
 #include <random>
 #include <functional>
 
+// 整个对局流程的核心状态机：包含 4 家玩家、牌山、局数/场风、本场、立直棒等。
+// 外部只需通过 `step` 施加动作，并读取 `legal_actions` 与局结果即可。
 namespace mahjong {
 
+// 引擎当前所处阶段，决定下一步可接受的动作集合。
 enum class Phase {
-    GAME_OVER,
-    ROUND_START,
-    AFTER_DRAW,
-    AFTER_CHI_PON,
-    AFTER_DISCARD,
-    AFTER_ANKAN,
-    AFTER_KAKAN,
+    GAME_OVER,      // 整个半庄对局已结束
+    ROUND_START,    // 新一局开始，尚未发牌/摸牌
+    AFTER_DRAW,     // 某家自摸之后的选择阶段
+    AFTER_CHI_PON,  // 吃/碰/明杠完成后，等待打出一张牌
+    AFTER_DISCARD,  // 打牌后，其他玩家可以吃/碰/杠/荣
+    AFTER_ANKAN,    // 暗杠完成后，处理岭上摸牌等
+    AFTER_KAKAN,    // 加杠完成后，处理枪杠/岭上摸牌等
 };
 
+// 一局结束时（和牌或流局）的结果摘要。
 struct RoundResult {
     bool is_draw = false;
+    // 流局类型描述（荒牌流局、九种九牌、四风连打等），和牌时为空字符串。
     std::string draw_type;
+    // 和牌玩家与放铳玩家（当前实现仅支持单人和牌，但预留多和扩展）。
     std::vector<int> winners;
     std::vector<int> losers;
+    // 四家的点数变化量（正为加分，负为失分）。
     std::array<int, 4> score_changes{};
+    // 庄家是否连庄。
     bool dealer_repeat = false;
 
     // Detailed scoring breakdown for the (single) winning hand.
@@ -43,11 +51,13 @@ struct RoundResult {
     std::string limit_name;
     std::vector<YakuResult> yakus;
 
+    // 和牌方式与参与对家（自摸时 loser = -1）。
     bool is_tsumo = false;
     int winner = -1;
     int loser = -1;  // 自摸时为 -1
 };
 
+// 每次 `step` 返回的结果：是否结束一局/一场，并附上局结果。
 struct StepResult {
     bool round_over = false;
     bool game_over = false;
@@ -65,15 +75,15 @@ public:
     // tiles: 长度必须为 kNumTiles（136），元素是 0..135 的一个排列。
     void reset_with_wall(const std::vector<int>& tiles);
 
-    // Current decision point
+    // 当前决策点：轮到哪家行动、处于哪个阶段、有哪些合法动作。
     int current_player() const { return current_player_; }
     Phase phase() const { return phase_; }
     const std::vector<Action>& legal_actions() const { return legal_actions_; }
 
-    // Apply action and advance
+    // 施加一个动作并推进状态机，返回本步结果（可能结束一局/整场）。
     StepResult step(const Action& action);
 
-    // State queries
+    // 当前整体状态查询（场风/局数/本场/立直棒/庄家/巡目等）。
     bool is_game_over() const { return phase_ == Phase::GAME_OVER; }
     const std::array<Player, 4>& players() const { return players_; }
     const Wall& wall() const { return wall_; }
@@ -85,15 +95,14 @@ public:
     int turn_count() const { return turn_count_; }
     std::array<int, 4> get_scores() const;
 
-    // For observation building
+    // 用于观测构建：最近一次打出的牌及其玩家。
     int last_discard() const { return last_discard_; }
     int last_discard_player() const { return last_discard_player_; }
 
-    // Furiten check
+    // 振听判定：某家是否因为自己舍牌而无法荣和当前牌。
     bool is_furiten(int player) const;
 
-    // For debugging / clients: tiles that can be won by Ron
-    // (tile types 0-33) given current state and furiten rules.
+    // 调试/客户端使用：在当前状态和振听规则下，该玩家可以荣和哪些牌种类（0..33）。
     std::vector<int> ron_waiting_tiles(int player) const;
 
 private:

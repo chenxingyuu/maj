@@ -3,6 +3,8 @@
 
 using namespace mahjong;
 
+
+// 测试游戏初始化。
 TEST(GameTest, ResetAndStart) {
     Game game(42);
     game.reset();
@@ -15,12 +17,14 @@ TEST(GameTest, ResetAndStart) {
     }
 }
 
+// 测试游戏是否有合法动作。
 TEST(GameTest, HasLegalActions) {
     Game game(42);
     game.reset();
     EXPECT_FALSE(game.legal_actions().empty());
 }
 
+// 测试游戏是否可以执行动作。
 TEST(GameTest, CanStep) {
     Game game(42);
     game.reset();
@@ -35,6 +39,7 @@ TEST(GameTest, CanStep) {
     EXPECT_FALSE(result.game_over);
 }
 
+// 测试游戏是否可以执行随机动作。
 TEST(GameTest, PlayRandomGame) {
     Game game(123);
     game.reset();
@@ -53,6 +58,7 @@ TEST(GameTest, PlayRandomGame) {
     EXPECT_GT(steps, 0);
 }
 
+// 测试游戏是否可以执行多次动作。
 TEST(GameTest, PlayMultipleGames) {
     for (int seed = 0; seed < 5; seed++) {
         Game game(seed);

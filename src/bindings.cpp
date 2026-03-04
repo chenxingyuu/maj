@@ -6,6 +6,9 @@
 namespace py = pybind11;
 using namespace mahjong;
 
+// Python 绑定模块：
+// - 暴露 C++ 的核心类型（Action/Player/Game 等）
+// - 提供便于强化学习使用的观测接口（手牌数组、听牌等）
 PYBIND11_MODULE(mahjong_cpp, m) {
     m.doc() = "Japanese Mahjong engine for reinforcement learning";
 

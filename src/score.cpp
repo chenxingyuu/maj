@@ -3,10 +3,17 @@
 
 namespace mahjong {
 
+// 将点数向上取整到最近的 100 点。
 int round_up_100(int p) {
     return ((p + 99) / 100) * 100;
 }
 
+// 符数计算：
+// - 底符：自摸/门清荣和/副露荣和的基础符
+// - 面子符：刻子/杠子，根据幺九/中张、明/暗不同有不同加符
+// - 将牌符：役牌将、场风/自风将等
+// - 听牌符：嵌张/边张/单骑听额外加符
+// - 自摸符：自摸额外 +2 符
 int calculate_fu(const Hand& hand, const WinDecomposition& dec,
                  const WinContext& ctx, WaitType wait) {
     int fu = 0;
@@ -74,6 +81,7 @@ int calculate_fu(const Hand& hand, const WinDecomposition& dec,
     return fu;
 }
 
+// 根据番数与符数计算基本点，并套用满贯/跳满/倍满/三倍满/役满等上限。
 int calculate_base_points(int han, int fu) {
     if (han >= 78) return 8000 * 6;  // 6x yakuman
     if (han >= 65) return 8000 * 5;
@@ -101,6 +109,7 @@ static std::string get_limit_name(int han, int fu) {
     return "";
 }
 
+// 结合番、符、庄家与否、本场数与立直棒，计算点棒收支。
 ScoreResult calculate_score(const BestYakuResult& yaku_result,
                             const WinContext& ctx,
                             bool is_dealer,

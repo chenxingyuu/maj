@@ -3,6 +3,7 @@
 
 namespace mahjong {
 
+// 以紧凑的英文字符串形式描述一次动作，用于打印与调试。
 std::string action_to_string(const Action& a) {
     switch (a.type) {
         case ActionType::Discard:
