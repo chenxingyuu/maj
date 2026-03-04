@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
 #include "game.h"
+#include "hand.h"
 
 namespace py = pybind11;
 using namespace mahjong;
@@ -196,6 +197,32 @@ tiles: List[int] / numpy.ndarray[int]
     m.def("tile_type_to_string", &tile_type_to_string);
     m.def("is_red_dora", &is_red_dora);
     m.def("dora_from_indicator", &dora_from_indicator);
+
+    // Hand analysis helper: given per-tile counts and open melds,
+    // return (shanten, waiting_tiles) for regular / mixed hand.
+    m.def("analyze_hand", [](py::array_t<int> counts, int open_melds) {
+        auto buf = counts.unchecked<1>();
+        if (buf.shape(0) != kNumTileTypes) {
+            throw std::runtime_error("counts array must have length NUM_TILE_TYPES");
+        }
+        Hand h;
+        for (int i = 0; i < kNumTileTypes; i++) {
+            int c = buf(i);
+            for (int j = 0; j < c; j++) {
+                h.add(i);
+            }
+        }
+        int shanten_value;
+        std::vector<int> waits;
+        if (open_melds <= 0) {
+            shanten_value = h.shanten();
+            waits = h.waiting_tiles();
+        } else {
+            shanten_value = h.shanten_with_open_melds(open_melds);
+            waits = h.waiting_tiles_with_open_melds(open_melds);
+        }
+        return py::make_tuple(shanten_value, waits);
+    });
 
     // Constants
     m.attr("NUM_TILE_TYPES") = kNumTileTypes;
