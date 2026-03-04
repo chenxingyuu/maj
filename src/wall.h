@@ -3,6 +3,7 @@
 #include <array>
 #include <vector>
 #include <random>
+#include <stdexcept>
 
 namespace mahjong {
 
@@ -11,6 +12,10 @@ public:
     Wall();
 
     void shuffle(std::mt19937& rng);
+
+    // For debugging: directly set full wall tiles (136 tile_ids).
+    // tiles must be a permutation of [0, kNumTiles).
+    void set_tiles(const std::vector<int>& tiles);
 
     int draw();
     int draw_rinshan();

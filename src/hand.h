@@ -33,10 +33,15 @@ public:
     int shanten_chiitoitsu() const;
     int shanten_kokushi() const;
 
+    // Shanten assuming some open melds are already fixed on the table.
+    // open_melds: number of complete melds (chi/pon/kan) outside this Hand.
+    int shanten_with_open_melds(int open_melds) const;
+
     bool is_tenpai() const { return shanten() == 0; }
     bool is_agari() const { return shanten() == -1; }
 
     std::vector<int> waiting_tiles() const;
+    std::vector<int> waiting_tiles_with_open_melds(int open_melds) const;
 
     std::vector<WinDecomposition> decompose() const;
 

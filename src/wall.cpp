@@ -8,6 +8,30 @@ Wall::Wall() {
     std::iota(tiles_.begin(), tiles_.end(), 0);
 }
 
+void Wall::set_tiles(const std::vector<int>& tiles) {
+    if (tiles.size() != kNumTiles) {
+        throw std::invalid_argument("Wall::set_tiles expects 136 tiles");
+    }
+    // Verify tiles form a permutation of [0, kNumTiles)
+    std::array<int, kNumTiles> sorted{};
+    std::copy(tiles.begin(), tiles.end(), sorted.begin());
+    std::sort(sorted.begin(), sorted.end());
+    for (int i = 0; i < kNumTiles; ++i) {
+        if (sorted[i] != i) {
+            throw std::invalid_argument("Wall::set_tiles expects tiles 0..135 without duplication");
+        }
+    }
+
+    std::copy(tiles.begin(), tiles.end(), tiles_.begin());
+    // Dead wall: last 14 tiles (indices 122-135)
+    // Playable wall: first 122 tiles (indices 0-121)
+    // Rinshan tiles: indices 135..132
+    draw_pos_ = 0;
+    draw_pos_end_ = 122;
+    rinshan_pos_ = 135;
+    dora_revealed_ = 1;
+}
+
 void Wall::shuffle(std::mt19937& rng) {
     std::shuffle(tiles_.begin(), tiles_.end(), rng);
     // Dead wall: last 14 tiles (indices 122-135)

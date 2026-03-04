@@ -75,6 +75,12 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .def_readonly("discards", &Player::discards)
         .def("is_menzen", &Player::is_menzen)
         .def("drawn_tile", &Player::drawn_tile)
+        .def("is_tenpai", [](const Player& p) {
+            return p.hand.is_tenpai();
+        })
+        .def("waiting_tiles", [](const Player& p) {
+            return p.hand.waiting_tiles();
+        })
         .def("get_hand_tiles", [](const Player& p) {
             return p.hand_tiles;
         })
@@ -87,6 +93,12 @@ PYBIND11_MODULE(mahjong_cpp, m) {
             return arr;
         });
 
+    // YakuResult
+    py::class_<YakuResult>(m, "YakuResult")
+        .def_readonly("name", &YakuResult::name)
+        .def_readonly("han", &YakuResult::han)
+        .def_readonly("is_yakuman", &YakuResult::is_yakuman);
+
     // RoundResult
     py::class_<RoundResult>(m, "RoundResult")
         .def_readonly("is_draw", &RoundResult::is_draw)
@@ -94,6 +106,17 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .def_readonly("winners", &RoundResult::winners)
         .def_readonly("losers", &RoundResult::losers)
         .def_readonly("dealer_repeat", &RoundResult::dealer_repeat)
+        .def_readonly("han", &RoundResult::han)
+        .def_readonly("fu", &RoundResult::fu)
+        .def_readonly("base_points", &RoundResult::base_points)
+        .def_readonly("total_points", &RoundResult::total_points)
+        .def_readonly("is_yakuman", &RoundResult::is_yakuman)
+        .def_readonly("yakuman_count", &RoundResult::yakuman_count)
+        .def_readonly("limit_name", &RoundResult::limit_name)
+        .def_readonly("yakus", &RoundResult::yakus)
+        .def_readonly("is_tsumo", &RoundResult::is_tsumo)
+        .def_readonly("winner", &RoundResult::winner)
+        .def_readonly("loser", &RoundResult::loser)
         .def("get_score_changes", [](const RoundResult& r) -> py::array_t<int> {
             py::array_t<int> arr(4);
             auto buf = arr.mutable_unchecked<1>();
@@ -112,6 +135,22 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .def(py::init<>())
         .def(py::init<uint64_t>())
         .def("reset", &Game::reset)
+        .def("reset_with_wall", &Game::reset_with_wall,
+             py::arg("tiles"),
+             R"pbdoc(
+重置整场对局并使用完全自定义的牌山。
+
+参数
+------
+tiles: List[int] / numpy.ndarray[int]
+    长度必须为 NUM_TILES (136)，内容必须是 0..135 的一个排列，
+    即每张物理牌恰好出现一次。牌山与王牌的布局遵循引擎默认规则：
+    - 可摸牌山: tiles[0..121]
+    - 王牌:     tiles[122..135]
+        - 表 Dora 指示牌: tiles[130], 128, 126, 124, 122
+        - 里 Dora 指示牌: tiles[131], 129, 127, 125, 123
+        - 岭上牌:         tiles[135], 134, 133, 132
+)pbdoc")
         .def("step", &Game::step)
         .def("current_player", &Game::current_player)
         .def("phase", &Game::phase)
@@ -144,7 +183,8 @@ PYBIND11_MODULE(mahjong_cpp, m) {
                 doras.push_back(g.wall().dora_indicator(i));
             }
             return doras;
-        });
+        })
+        .def("ron_waiting_tiles", &Game::ron_waiting_tiles);
 
     // Tile utility functions
     m.def("tile_type", &tile_type);

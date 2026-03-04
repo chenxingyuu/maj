@@ -115,6 +115,28 @@ class MahjongEnv(gym.Env):
         self._cumulative_rewards = np.zeros(4, dtype=np.float32)
         return self._get_obs(), self._get_info()
 
+    def reset_with_wall(self, tiles, *, seed=None, options=None):
+        """Reset environment with a fully customized wall.
+
+        Parameters
+        ----------
+        tiles: Sequence[int]
+            Length must be exactly NUM_TILES (136), and must be a permutation
+            of 0..135 (each physical tile appears exactly once). The layout
+            of the live wall / dead wall follows the engine's default:
+            - Playable wall: tiles[0..121]
+            - Dead wall:     tiles[122..135]
+                - Dora indicators:    tiles[130], 128, 126, 124, 122
+                - Uradora indicators: tiles[131], 129, 127, 125, 123
+                - Rinshan tiles:      tiles[135], 134, 133, 132
+        """
+        if seed is not None:
+            self._game = mc.Game(seed)
+        # Let C++ side validate permutation and throw if invalid.
+        self._game.reset_with_wall(list(tiles))
+        self._cumulative_rewards = np.zeros(4, dtype=np.float32)
+        return self._get_obs(), self._get_info()
+
     def step(self, action_id):
         action = self._decode_action(action_id)
         result = self._game.step(action)
@@ -138,6 +160,13 @@ class MahjongEnv(gym.Env):
 
         obs = self._get_obs()
         info = self._get_info()
+
+        # Attach last round result / step result for clients that care about scoring details.
+        if result.round_over:
+            info["last_round_result"] = result.round_result
+        else:
+            info["last_round_result"] = None
+        info["last_step_result"] = result
 
         return obs, reward, terminated, truncated, info
 

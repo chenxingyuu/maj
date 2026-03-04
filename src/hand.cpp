@@ -29,6 +29,20 @@ int Hand::shanten() const {
     return best;
 }
 
+int Hand::shanten_with_open_melds(int open_melds) const {
+    // For open hands, chiitoitsu/kokushi are not valid patterns,
+    // so we only consider regular hand structure but start with
+    // the given number of already-completed melds.
+    std::copy(tiles_.begin(), tiles_.end(), work_.begin());
+    int best = 8;
+    int mentsu = open_melds;
+    if (mentsu > 4) {
+        mentsu = 4;
+    }
+    scan_regular(0, mentsu, 0, false, best);
+    return best;
+}
+
 void Hand::scan_regular(int pos, int mentsu, int partial, bool has_jantai, int& best) const {
     int jp = has_jantai ? 1 : 0;
     int eff = std::min(partial + jp, 5 - mentsu);
@@ -126,6 +140,24 @@ std::vector<int> Hand::waiting_tiles() const {
             for (int j = 0; j < tmp[i]; j++) h.add(i);
         }
         if (h.shanten() == -1) {
+            waits.push_back(t);
+        }
+    }
+    return waits;
+}
+
+std::vector<int> Hand::waiting_tiles_with_open_melds(int open_melds) const {
+    std::vector<int> waits;
+    if (shanten_with_open_melds(open_melds) != 0) return waits;
+    for (int t = 0; t < kNumTileTypes; t++) {
+        if (tiles_[t] >= 4) continue;
+        std::array<int, kNumTileTypes> tmp = tiles_;
+        tmp[t] += 1;
+        Hand h;
+        for (int i = 0; i < kNumTileTypes; i++) {
+            for (int j = 0; j < tmp[i]; j++) h.add(i);
+        }
+        if (h.shanten_with_open_melds(open_melds) == -1) {
             waits.push_back(t);
         }
     }

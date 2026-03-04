@@ -31,6 +31,21 @@ struct RoundResult {
     std::vector<int> losers;
     std::array<int, 4> score_changes{};
     bool dealer_repeat = false;
+
+    // Detailed scoring breakdown for the (single) winning hand.
+    // 当前引擎仅支持单人和牌，这些字段描述本次和牌的点数计算过程。
+    int han = 0;
+    int fu = 0;
+    int base_points = 0;
+    int total_points = 0;
+    bool is_yakuman = false;
+    int yakuman_count = 0;
+    std::string limit_name;
+    std::vector<YakuResult> yakus;
+
+    bool is_tsumo = false;
+    int winner = -1;
+    int loser = -1;  // 自摸时为 -1
 };
 
 struct StepResult {
@@ -45,6 +60,10 @@ public:
     explicit Game(uint64_t seed);
 
     void reset();
+
+    // 为调试提供入口：使用完全自定义的 136 张牌山重置整局。
+    // tiles: 长度必须为 kNumTiles（136），元素是 0..135 的一个排列。
+    void reset_with_wall(const std::vector<int>& tiles);
 
     // Current decision point
     int current_player() const { return current_player_; }
@@ -72,6 +91,10 @@ public:
 
     // Furiten check
     bool is_furiten(int player) const;
+
+    // For debugging / clients: tiles that can be won by Ron
+    // (tile types 0-33) given current state and furiten rules.
+    std::vector<int> ron_waiting_tiles(int player) const;
 
 private:
     std::mt19937 rng_;

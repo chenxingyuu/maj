@@ -19,6 +19,37 @@ void Game::reset() {
     start_round();
 }
 
+void Game::reset_with_wall(const std::vector<int>& tiles) {
+    // 初始化整场对局的状态，与 reset 保持一致
+    round_wind_ = 0;
+    round_number_ = 0;
+    honba_ = 0;
+    riichi_sticks_ = 0;
+    for (int i = 0; i < 4; i++) {
+        players_[i].score = 25000;
+    }
+
+    // 使用自定义牌山替代随机洗牌
+    wall_ = Wall();
+    wall_.set_tiles(tiles);
+
+    for (int i = 0; i < 4; i++) {
+        players_[i].reset_for_round();
+        players_[i].seat_wind = (i - dealer() + 4) % 4;
+    }
+
+    turn_count_ = 0;
+    first_uninterrupted_turn_ = true;
+    consecutive_kan_count_ = 0;
+    total_kan_count_ = 0;
+    last_discard_ = -1;
+    last_discard_player_ = -1;
+    pending_riichi_ = false;
+
+    deal_tiles();
+    do_draw(dealer());
+}
+
 std::array<int, 4> Game::get_scores() const {
     return {players_[0].score, players_[1].score, players_[2].score, players_[3].score};
 }
@@ -866,22 +897,48 @@ bool Game::check_kyushukyuhai(int player) const {
 }
 
 bool Game::is_furiten(int player) const {
-    auto& p = players_[player];
-    Hand temp = p.hand;
-    if (temp.total() % 3 == 1) {
-        // Need to check: is any of our waiting tiles in our own discards?
-        auto waits = temp.waiting_tiles();
-        // This doesn't work directly since we'd need tenpai hand
-        // For simplicity: check if adding any tile makes agari,
-        // and that tile type is in our discards
-        for (auto& d : p.discards) {
-            int dt = tile_type(d);
-            Hand test = temp;
-            test.add(dt);
-            if (test.is_agari()) return true;
+    const auto& p = players_[player];
+
+    // 仅在当前处于听牌状态时才可能触发「自家河牌振听」
+    if (!p.hand.is_tenpai()) {
+        return false;
+    }
+
+    // 当前真实的和牌种集合
+    const auto waits = p.hand.waiting_tiles();
+    if (waits.empty()) {
+        // 理论上 tenpai 时应该有等待牌，这里防御性返回不振听
+        return false;
+    }
+
+    // 自家河中出现过的牌种
+    std::array<bool, kNumTileTypes> discard_types{};
+    discard_types.fill(false);
+    for (int tid : p.discards) {
+        int tt = tile_type(tid);
+        if (tt >= 0 && tt < kNumTileTypes) {
+            discard_types[tt] = true;
         }
     }
+
+    // 若任一等待牌种已在自家河中出现，则为振听
+    for (int wt : waits) {
+        if (wt >= 0 && wt < kNumTileTypes && discard_types[wt]) {
+            return true;
+        }
+    }
+
     return false;
+}
+
+std::vector<int> Game::ron_waiting_tiles(int player) const {
+    std::vector<int> waits;
+    for (int t = 0; t < kNumTileTypes; ++t) {
+        if (can_ron(player, t) && !is_furiten(player)) {
+            waits.push_back(t);
+        }
+    }
+    return waits;
 }
 
 WinContext Game::build_win_context(int player, int win_tile_type, WinType win_type) const {
@@ -927,6 +984,19 @@ StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_til
     sr.round_over = true;
     sr.round_result.is_draw = false;
     sr.round_result.winners.push_back(winner);
+
+    // 填充分数细节（当前仅支持单人和牌）
+    sr.round_result.han = score.han;
+    sr.round_result.fu = score.fu;
+    sr.round_result.base_points = score.base_points;
+    sr.round_result.total_points = score.total_points;
+    sr.round_result.is_yakuman = score.is_yakuman;
+    sr.round_result.yakuman_count = score.yakuman_count;
+    sr.round_result.limit_name = score.limit_name;
+    sr.round_result.yakus = best.eval.yakus;
+    sr.round_result.is_tsumo = is_tsumo;
+    sr.round_result.winner = winner;
+    sr.round_result.loser = is_tsumo ? -1 : loser;
 
     if (is_tsumo) {
         for (int i = 0; i < 4; i++) {
