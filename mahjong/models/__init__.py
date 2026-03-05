@@ -11,7 +11,7 @@ MODEL_REGISTRY: dict[str, type] = {
 
 
 def create_model(name: str = "cnn", **kwargs) -> _t.Any:
-    """Factory to create a Mahjong model by name."""
+    """根据名称创建对应的麻将模型实例的工厂函数。"""
     cls = MODEL_REGISTRY.get(name)
     if cls is None:
         raise ValueError(f"Unknown model type: {name}. Available: {list(MODEL_REGISTRY.keys())}")

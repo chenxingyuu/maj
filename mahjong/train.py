@@ -1,4 +1,4 @@
-"""Self-play training pipeline for Mahjong RL."""
+"""基于自博弈的麻将强化学习训练流程。"""
 
 import argparse
 import time
@@ -16,7 +16,7 @@ from mahjong.models import MahjongNetCNN, MahjongNetTransformer
 
 
 class PPOBuffer:
-    """Simple PPO rollout buffer."""
+    """简易版 PPO 轨迹缓存。"""
 
     def __init__(self, max_size=4096):
         self.spatial = []
@@ -43,7 +43,7 @@ class PPOBuffer:
         return len(self.actions) >= self.max_size
 
     def compute_returns(self, gamma=0.99, lam=0.95):
-        """Compute GAE-Lambda returns."""
+        """计算基于 GAE-λ 的回报与优势。"""
         n = len(self.rewards)
         returns = np.zeros(n, dtype=np.float32)
         advantages = np.zeros(n, dtype=np.float32)
@@ -84,7 +84,7 @@ class PPOBuffer:
 
 
 def self_play_collect(env, model, buffer, opponents, device="cpu"):
-    """Collect a full game of self-play data."""
+    """收集一整局自博弈产生的数据。"""
     obs, info = env.reset()
     model.eval()
 
@@ -133,7 +133,7 @@ def ppo_update(
     batch_size=256,
     device="cpu",
 ):
-    """PPO policy gradient update."""
+    """执行一次 PPO 策略梯度更新。"""
     data = buffer.get_tensors(device)
     n = data["actions"].shape[0]
     if n == 0:
@@ -191,7 +191,7 @@ def ppo_update(
 
 
 def evaluate(env, model, opponents, n_games=20, device="cpu"):
-    """Evaluate model against opponents."""
+    """评估模型在对战给定对手时的表现。"""
     model.eval()
     total_reward = 0.0
     wins = 0
@@ -232,7 +232,7 @@ def evaluate(env, model, opponents, n_games=20, device="cpu"):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train Mahjong RL agent")
+    parser = argparse.ArgumentParser(description="训练麻将强化学习智能体")
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--games-per-iter", type=int, default=10)
     parser.add_argument("--buffer-size", type=int, default=4096)

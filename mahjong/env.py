@@ -1,4 +1,4 @@
-"""Gymnasium environment for Japanese Mahjong (Riichi Mahjong)."""
+"""用于日本立直麻将（Riichi Mahjong）的 Gymnasium 环境。"""
 
 import gymnasium as gym
 import numpy as np
@@ -7,50 +7,51 @@ from gymnasium import spaces
 import mahjong_cpp as mc
 
 NUM_TILE_TYPES = 34
-NUM_ACTION_TYPES = 11  # ActionType enum count
+NUM_ACTION_TYPES = 11  # ActionType 枚举数量
 
-# Action space layout (total ~181):
-# 0-33:   Discard tile type 0-33
-# 34-53:  Chi patterns (20 possible: 7 per suit * ~3, capped)
-# 54-87:  Pon tile type 0-33
-# 88-121: Kan tile type 0-33 (ankan/minkan/kakan)
-# 122-155: Riichi + discard tile type 0-33
-# 156: Tsumo
-# 157: Ron
-# 158: Pass
-# 159: Kyushukyuhai
-DISCARD_OFFSET = 0       # 0-33
-CHI_OFFSET = 34          # 34-54 (21 patterns: 7 per suit)
-PON_OFFSET = 55          # 55-88
-KAN_OFFSET = 89          # 89-122
-RIICHI_OFFSET = 123      # 123-156
+# 动作空间布局（总计约 181 个动作）：
+# 0-33:   打出牌种 0-33
+# 34-53:  吃牌组合（20 种：每一花色 7 种起点 * 若干，做上限裁剪）
+# 54-87:  碰牌：牌种 0-33
+# 88-121: 杠牌：牌种 0-33（暗杠 / 明杠 / 加杠）
+# 122-155: 立直 + 打出牌种 0-33
+# 156: 自摸
+# 157: 荣和
+# 158: 过
+# 159: 九种九牌流局
+DISCARD_OFFSET = 0       # 0-33 打牌
+CHI_OFFSET = 34          # 34-54 吃牌（21 种组合：每花色 7 种）
+PON_OFFSET = 55          # 55-88 碰牌
+KAN_OFFSET = 89          # 89-122 杠牌
+RIICHI_OFFSET = 123      # 123-156 立直
 TSUMO_ID = 157
 RON_ID = 158
 PASS_ID = 159
 KYUSHU_ID = 160
 ACTION_SPACE_N = 161
 
-# Observation channels (each 34x4):
-# 0-3:   Own hand (count 1-4 one-hot)
-# 4-7:   Own discards (4 channels for up to 4 of same type)
-# 8-11:  Player 1 discards
-# 12-15: Player 2 discards
-# 16-19: Player 3 discards
-# 20-23: Own melds
-# 24-27: Player 1 melds
-# 28-31: Player 2 melds
-# 32-35: Player 3 melds
-# 36-39: Dora indicators
-# Total: 40 binary channels of shape (34, 4)
-# Plus a flat feature vector for global info
+# 观测通道（每个通道形状为 34x4）：
+# 0-3:   自家手牌（计数 1-4，one-hot 编码）
+# 4-7:   自家舍牌（同一牌种最多 4 张，对应 4 个通道）
+# 8-11:  下家舍牌
+# 12-15: 对家舍牌
+# 16-19: 上家舍牌
+# 20-23: 自家副露
+# 24-27: 下家副露
+# 28-31: 对家副露
+# 32-35: 上家副露
+# 36-39: 宝牌指示牌
+# 共计 40 个二值通道，形状为 (34, 4)
+# 另外包含一维的全局特征向量
 OBS_CHANNELS = 40
 OBS_GLOBAL_SIZE = 18  # scalar features
 
 
 def _encode_tile_counts(counts, channels):
-    """Encode tile counts as one-hot across channels.
-    counts: array of shape (34,) with values 0-4
-    channels: output array of shape (C, 34, 4) to fill, uses C=4
+    """将牌种计数编码到多个通道的 one-hot 表示中。
+
+    counts: 形状为 (34,) 的数组，取值范围 0-4
+    channels: 形状为 (C, 34, 4) 的输出数组，这里使用 C=4
     """
     for t in range(NUM_TILE_TYPES):
         c = int(counts[t])
@@ -59,7 +60,7 @@ def _encode_tile_counts(counts, channels):
 
 
 def _encode_tile_list(tile_ids, channels):
-    """Encode a list of tile_ids into channels."""
+    """将一串 tile_id 列表编码到通道表示中。"""
     type_counts = np.zeros(NUM_TILE_TYPES, dtype=np.int32)
     for tid in tile_ids:
         tt = mc.tile_type(tid)
@@ -69,7 +70,7 @@ def _encode_tile_list(tile_ids, channels):
 
 
 def _encode_melds(melds, channels):
-    """Encode melds into channels."""
+    """将副露（吃、碰、杠）信息编码到通道表示中。"""
     for m in melds:
         tiles = m.get_tiles()
         for tid in tiles:
@@ -82,10 +83,10 @@ def _encode_melds(melds, channels):
 
 
 class MahjongEnv(gym.Env):
-    """Multi-agent Mahjong environment with AEC-style turn-based interface.
+    """多智能体麻将环境，使用类似 AEC 的轮流行动接口。
 
-    Observation space: Dict with 'obs' (spatial features) and 'action_mask'.
-    Action space: Discrete(ACTION_SPACE_N) with action masking.
+    观测空间：`Dict`，包含空间特征和动作掩码。
+    动作空间：`Discrete(ACTION_SPACE_N)`，并提供动作掩码。
     """
 
     metadata = {"name": "mahjong-v0"}
@@ -116,19 +117,18 @@ class MahjongEnv(gym.Env):
         return self._get_obs(), self._get_info()
 
     def reset_with_wall(self, tiles, *, seed=None, options=None):
-        """Reset environment with a fully customized wall.
+        """使用完全自定义的牌山重置环境。
 
-        Parameters
+        参数
         ----------
         tiles: Sequence[int]
-            Length must be exactly NUM_TILES (136), and must be a permutation
-            of 0..135 (each physical tile appears exactly once). The layout
-            of the live wall / dead wall follows the engine's default:
-            - Playable wall: tiles[0..121]
-            - Dead wall:     tiles[122..135]
-                - Dora indicators:    tiles[130], 128, 126, 124, 122
-                - Uradora indicators: tiles[131], 129, 127, 125, 123
-                - Rinshan tiles:      tiles[135], 134, 133, 132
+            长度必须恰好为 NUM_TILES (136)，并且是 0..135 的一个排列
+            （每一张实物牌只出现一次）。生牌山 / 王牌的布局遵循引擎默认规范：
+            - 可摸牌山：tiles[0..121]
+            - 王牌区：   tiles[122..135]
+                - 宝牌指示牌：   tiles[130], 128, 126, 124, 122
+                - 里宝牌指示牌： tiles[131], 129, 127, 125, 123
+                - 嶺上牌：       tiles[135], 134, 133, 132
         """
         if seed is not None:
             self._game = mc.Game(seed)
@@ -264,7 +264,7 @@ class MahjongEnv(gym.Env):
         return mask
 
     def _encode_action(self, action):
-        """Convert C++ Action to integer action ID."""
+        """将 C++ 侧的 Action 转换成整数动作 ID。"""
         at = action.type
         if at == mc.ActionType.Discard:
             return DISCARD_OFFSET + mc.tile_type(action.tile)
@@ -290,13 +290,14 @@ class MahjongEnv(gym.Env):
         return PASS_ID
 
     def _decode_action(self, action_id):
-        """Convert integer action ID to C++ Action.
-        Finds the matching legal action from the game engine.
+        """将整数动作 ID 还原为 C++ 侧的 Action。
+
+        会在引擎返回的合法动作列表中寻找对应的动作。
         """
         for action in self._game.legal_actions():
             if self._encode_action(action) == action_id:
                 return action
-        # Fallback to pass or first legal action
+        # 兜底：若未找到匹配动作，则选择 Pass 或第一个合法动作
         actions = self._game.legal_actions()
         if actions:
             return actions[-1]
@@ -315,5 +316,5 @@ class MahjongEnv(gym.Env):
         }
 
     def game(self):
-        """Access underlying C++ game for advanced usage."""
+        """返回底层 C++ 游戏对象，便于进行高级用法。"""
         return self._game
