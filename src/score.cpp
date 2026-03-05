@@ -119,6 +119,7 @@ ScoreResult calculate_score(const BestYakuResult& yaku_result,
     sr.is_yakuman = yaku_result.eval.has_yakuman;
     sr.yakuman_count = yaku_result.eval.yakuman_count;
 
+    // 役满点数只按实际役满个数（yakuman_count）计，不按番数推算；例如 31 番（平和+30 宝牌）仍按普通满贯/倍满等计。
     if (sr.is_yakuman) {
         sr.fu = 0;
         sr.base_points = 8000 * sr.yakuman_count;

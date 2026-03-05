@@ -6,9 +6,14 @@
 namespace mahjong {
 
 // 添加一个役种到结果中。
+// 役满数仅由实际命中的役满（yakuman_count）决定，不用总番数推算。
+// 26 番役满（大四喜、四暗刻单骑等）按双倍役满计，13 番役满按单倍计；例如 大四喜+字一色+四暗刻单骑 = 2+1+2 = 五倍役满。
 void YakuEvaluation::add(const std::string& name, int han, bool yakuman) {
     yakus.push_back({name, han, yakuman});
-    if (yakuman) { has_yakuman = true; yakuman_count += 1; }
+    if (yakuman) {
+        has_yakuman = true;
+        yakuman_count += (han >= 26) ? 2 : 1;
+    }
     total_han += han;
 }
 

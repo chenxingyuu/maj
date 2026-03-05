@@ -3,6 +3,9 @@
 #include <pybind11/numpy.h>
 #include "game.h"
 #include "hand.h"
+#include "yaku.h"
+#include "score.h"
+#include "tile.h"
 
 namespace py = pybind11;
 using namespace mahjong;
@@ -223,6 +226,78 @@ tiles: List[int] / numpy.ndarray[int]
         }
         return py::make_tuple(shanten_value, waits);
     });
+
+    // Score calculation for a complete agari hand (14 tiles + context).
+    // hand_tiles: list of 14 tile_type IDs (0..33).
+    // open_melds: list of dicts {"type": "chi"|"pon"|"minkan"|"ankan"|"kakan", "tiles": [t1,t2,t3] or [t1..t4]}.
+    // is_dealer is derived from seat_wind: East (seat_wind==0) is dealer in 东南战.
+    // Returns (han, fu, base_points, total_points).
+    m.def("calculate_hand_score", [](py::list hand_tiles, py::list open_melds, int win_tile,
+                                      bool is_tsumo, int round_wind, int seat_wind,
+                                      int honba, int riichi_sticks,
+                                      bool is_riichi, bool is_double_riichi, bool is_ippatsu,
+                                      bool is_tenhou, bool is_chiihou, bool is_rinshan,
+                                      bool is_chankan, bool is_haitei, bool is_houtei) {
+        if (py::len(hand_tiles) != 14) {
+            throw std::runtime_error("hand_tiles must have exactly 14 elements");
+        }
+        Hand full_hand;
+        for (py::handle obj : hand_tiles) {
+            int t = py::cast<int>(obj);
+            full_hand.add(t);
+        }
+
+        std::vector<Meld> melds;
+        for (py::handle obj : open_melds) {
+            py::dict d = py::cast<py::dict>(obj);
+            Meld m;
+            std::string type_str = py::cast<std::string>(d["type"]);
+            if (type_str == "chi") m.type = MeldType::Chi;
+            else if (type_str == "pon") m.type = MeldType::Pon;
+            else if (type_str == "minkan") m.type = MeldType::Minkan;
+            else if (type_str == "ankan") m.type = MeldType::Ankan;
+            else if (type_str == "kakan") m.type = MeldType::Kakan;
+            else throw std::runtime_error("unknown meld type: " + type_str);
+
+            py::list tiles_list = py::cast<py::list>(d["tiles"]);
+            m.tile_count = static_cast<uint8_t>(py::len(tiles_list));
+            if (m.tile_count > 4) throw std::runtime_error("meld tiles at most 4");
+            for (size_t i = 0; i < static_cast<size_t>(m.tile_count); i++) {
+                int tt = py::cast<int>(tiles_list[i]);
+                m.tiles[i] = static_cast<uint8_t>(make_tile_id(tt, 0));
+            }
+            m.from_who = 0;
+            m.called_tile = 0;
+            melds.push_back(m);
+        }
+
+        WinContext ctx;
+        ctx.win_type = is_tsumo ? WinType::Tsumo : WinType::Ron;
+        ctx.win_tile = win_tile;
+        ctx.round_wind = round_wind;
+        ctx.seat_wind = seat_wind;
+        ctx.is_menzen = melds.empty();
+        ctx.open_melds = melds;
+        ctx.is_riichi = is_riichi;
+        ctx.is_double_riichi = is_double_riichi;
+        ctx.is_ippatsu = is_ippatsu;
+        ctx.is_tenhou = is_tenhou;
+        ctx.is_chiihou = is_chiihou;
+        ctx.is_rinshan = is_rinshan;
+        ctx.is_chankan = is_chankan;
+        ctx.is_haitei = is_haitei;
+        ctx.is_houtei = is_houtei;
+
+        bool is_dealer = (seat_wind == 0);  // 东家为庄
+        BestYakuResult best = find_best_yaku(full_hand, ctx);
+        ScoreResult sr = calculate_score(best, ctx, is_dealer, honba, riichi_sticks);
+        return py::make_tuple(sr.han, sr.fu, sr.base_points, sr.total_points);
+    }, py::arg("hand_tiles"), py::arg("open_melds"), py::arg("win_tile"),
+       py::arg("is_tsumo"), py::arg("round_wind") = 0, py::arg("seat_wind") = 0,
+       py::arg("honba") = 0, py::arg("riichi_sticks") = 0,
+       py::arg("is_riichi") = false, py::arg("is_double_riichi") = false, py::arg("is_ippatsu") = false,
+       py::arg("is_tenhou") = false, py::arg("is_chiihou") = false, py::arg("is_rinshan") = false,
+       py::arg("is_chankan") = false, py::arg("is_haitei") = false, py::arg("is_houtei") = false);
 
     // Constants
     m.attr("NUM_TILE_TYPES") = kNumTileTypes;
