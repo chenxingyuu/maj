@@ -271,16 +271,12 @@ YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
     WaitType wait = determine_wait_type(dec, wt); // 听牌形态。
     bool menzen = ctx.is_menzen; // 是否门前清。
 
-    // --- Yakuman ---
+    // --- Yakuman（天和/地和不提前 return，以便复合其他役满如大四喜+字一色+四暗刻单骑）---
 
-    if (ctx.is_tenhou) {
+    if (ctx.is_tenhou)
         result.add(Yaku::Tenhou, 13, true);
-        return result;
-    }
-    if (ctx.is_chiihou) {
+    if (ctx.is_chiihou)
         result.add(Yaku::Chiihou, 13, true);
-        return result;
-    }
 
     int ankou = count_ankou(dec, ctx);
     if (ankou == 4) {

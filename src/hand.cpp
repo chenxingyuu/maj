@@ -63,9 +63,11 @@ int Hand::shanten_with_open_melds(int open_melds) const {
 }
 
 // 递归搜索一般型向听数的核心函数。
+// 无将时须为将牌保留 1 个「位」，故 eff 上限为 4-mentsu，否则会误把「3 面子+2 塔子」判成 0 向听。
 void Hand::scan_regular(int pos, int mentsu, int partial, bool has_jantai, int& best) const {
-    int jp = has_jantai ? 1 : 0;
-    int eff = std::min(partial + jp, 5 - mentsu);
+    int max_eff = 5 - mentsu;
+    int max_eff_no_jantai = max_eff > 0 ? max_eff - 1 : 0;  // 无将时最多 (4-mentsu) 个塔子有效
+    int eff = has_jantai ? std::min(partial + 1, max_eff) : std::min(partial, max_eff_no_jantai);
     int s = 8 - 2 * mentsu - eff;
     if (s < best) best = s;
     if (best <= -1) return;
@@ -123,12 +125,9 @@ void Hand::scan_regular(int pos, int mentsu, int partial, bool has_jantai, int& 
 void Hand::scan_regular_with_limit(int pos, int mentsu, int partial,
                                    bool has_jantai, int max_mentsu,
                                    int& best) const {
-    int jp = has_jantai ? 1 : 0;
-    int eff = partial + jp;
     int max_eff = 5 - mentsu;
-    if (eff > max_eff) {
-        eff = max_eff;
-    }
+    int max_eff_no_jantai = max_eff > 0 ? max_eff - 1 : 0;
+    int eff = has_jantai ? std::min(partial + 1, max_eff) : std::min(partial, max_eff_no_jantai);
     int s = 8 - 2 * mentsu - eff;
     // 对于有副露的一般型，仅在已经有将牌时才允许返回 -1（和牌）。
     // 若尚未确定将牌（has_jantai == false），即使形如「4 面子 + 1 塔子」，
