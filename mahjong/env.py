@@ -138,34 +138,55 @@ class MahjongEnv(gym.Env):
         return self._get_obs(), self._get_info()
 
     def step(self, action_id):
+        """
+        施加一个动作并推进状态机，返回本步结果（可能结束一局/整场）。
+        """
+        # 将整数动作 ID 还原为 C++ 侧的 Action。
         action = self._decode_action(action_id)
+        # 施加动作并推进状态机，返回本步结果（可能结束一局/整场）。
         result = self._game.step(action)
 
+        # 奖励与终止/截断标志。
         reward = 0.0
         terminated = False
         truncated = False
 
+        # 若本局结束，计算奖励。
         if result.round_over:
+            # 本局结束，计算奖励。
             rr = result.round_result
+            # 获取四家的点数变化量。
             changes = rr.get_score_changes()
+            # 更新累积奖励。
             cp = self._game.current_player()
             self._cumulative_rewards += changes.astype(np.float32)
+            # 计算奖励。
             reward = float(changes[cp]) / 1000.0
 
+        # 若整场结束，计算奖励。
         if result.game_over:
+            # 整场结束，计算奖励。
             terminated = True
+            # 获取四家的点数。
             scores = self._game.get_scores().astype(np.float32)
+            # 获取当前玩家。
             cp = self._game.current_player() if not self._game.is_game_over() else 0
+            # 计算奖励。
             reward = float(scores[cp] - 25000) / 25000.0
 
+        # 获取观测。
         obs = self._get_obs()
+        # 获取信息。
         info = self._get_info()
 
-        # Attach last round result / step result for clients that care about scoring details.
+        # 附加最近一局结果 / 本步结果，供需要详细得分细节的客户端使用。
         if result.round_over:
+            # 若本局结束，附加最近一局结果。
             info["last_round_result"] = result.round_result
         else:
+            # 若本局未结束，附加最近一局结果为 None。
             info["last_round_result"] = None
+        
         info["last_step_result"] = result
 
         return obs, reward, terminated, truncated, info
@@ -174,74 +195,98 @@ class MahjongEnv(gym.Env):
         return self._game.current_player()
 
     def _get_obs(self):
+        """获取观测。"""
+        # 若整场结束，返回空观测。
         if self._game.is_game_over():
             return {
                 "spatial": np.zeros((OBS_CHANNELS, NUM_TILE_TYPES, 4), dtype=np.float32),
                 "global_features": np.zeros(OBS_GLOBAL_SIZE, dtype=np.float32),
                 "action_mask": np.zeros(ACTION_SPACE_N, dtype=np.int8),
             }
-
+        # 获取当前玩家。
         cp = self._game.current_player()
+        # 获取当前玩家。
         player = self._game.get_player(cp)
+        # 初始化观测。
         spatial = np.zeros((OBS_CHANNELS, NUM_TILE_TYPES, 4), dtype=np.float32)
-
-        # Own hand
+        # 自家手牌。
         hand_counts = player.get_hand_counts()
+        # 编码自家手牌。
         _encode_tile_counts(hand_counts, spatial[0:4])
-
-        # All 4 players' discards (rotated so current player is index 0)
+        # 编码四家的舍牌。
         for i in range(4):
+            # 获取玩家。
             pi = (cp + i) % 4
             p = self._game.get_player(pi)
+            # 获取舍牌通道起始索引。
             ch_start = 4 + i * 4
+            # 编码舍牌。
             _encode_tile_list(p.discards, spatial[ch_start:ch_start + 4])
 
-        # All 4 players' melds
+        # 编码四家的副露。
         for i in range(4):
+            # 获取玩家。
             pi = (cp + i) % 4
             p = self._game.get_player(pi)
+            # 获取副露通道起始索引。
             ch_start = 20 + i * 4
+            # 编码副露。
             _encode_melds(p.melds, spatial[ch_start:ch_start + 4])
 
-        # Dora indicators
+        # 获取宝牌指示牌。
         doras = self._game.get_dora_indicators()
+        # 编码宝牌指示牌。
         for idx, tid in enumerate(doras):
+            # 若宝牌指示牌数量超过 4，则截断。
             if idx >= 4:
                 break
+            # 获取牌种。
             tt = mc.tile_type(tid)
             spatial[36 + idx, tt, 0] = 1.0
 
-        # Global features
+        # 全局特征。
         gf = np.zeros(OBS_GLOBAL_SIZE, dtype=np.float32)
+        # 编码场风。
         gf[0] = self._game.round_wind() / 3.0
+        # 编码自风。
         gf[1] = player.seat_wind / 3.0
+        # 编码墙牌剩余。
         gf[2] = self._game.get_wall_remaining() / 70.0
+        # 编码本场。
         gf[3] = self._game.honba() / 10.0
+        # 编码立直棒数。
         gf[4] = self._game.riichi_sticks() / 4.0
 
+        # 编码四家的点数。
         scores = self._game.get_scores().astype(np.float32)
+        # 编码四家的立直状态。
         for i in range(4):
             pi = (cp + i) % 4
             gf[5 + i] = scores[pi] / 50000.0
 
+        # 编码四家的立直状态。
         for i in range(4):
             pi = (cp + i) % 4
             p = self._game.get_player(pi)
+            # 编码立直状态。
             gf[9 + i] = 1.0 if p.riichi else 0.0
 
+        # 编码巡目。
         gf[13] = self._game.turn_count() / 70.0
-
+        # 编码是否摸牌阶段。
         is_draw_phase = (self._game.phase() == mc.Phase.AFTER_DRAW or
                          self._game.phase() == mc.Phase.AFTER_CHI_PON)
         gf[14] = 1.0 if is_draw_phase else 0.0
-
+        # 编码摸入牌种。
         drawn = player.drawn_tile()
         if drawn >= 0:
             gf[15] = mc.tile_type(drawn) / 33.0
+        # 编码自家是否门前。
         gf[16] = 1.0 if player.is_menzen() else 0.0
+        # 编码自家副露数量。
         gf[17] = len(player.melds) / 4.0
 
-        # Action mask
+        # 获取动作掩码。
         mask = self._get_action_mask()
 
         return {
@@ -251,13 +296,19 @@ class MahjongEnv(gym.Env):
         }
 
     def _get_action_mask(self):
+        """获取动作掩码。"""
+        # 初始化动作掩码。
         mask = np.zeros(ACTION_SPACE_N, dtype=np.int8)
 
+        # 若整场结束，返回空动作掩码。
         if self._game.is_game_over():
             return mask
 
+        # 获取合法动作。
         for action in self._game.legal_actions():
+            # 将 C++ 侧的 Action 转换成整数动作 ID。
             aid = self._encode_action(action)
+            # 若整数动作 ID 在动作空间范围内，则设置动作掩码为 1。
             if 0 <= aid < ACTION_SPACE_N:
                 mask[aid] = 1
 
@@ -299,6 +350,7 @@ class MahjongEnv(gym.Env):
                 return action
         # 兜底：若未找到匹配动作，则选择 Pass 或第一个合法动作
         actions = self._game.legal_actions()
+        # 若合法动作列表不为空，则返回最后一个合法动作。
         if actions:
             return actions[-1]
         a = mc.Action()

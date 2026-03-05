@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
+#include <iostream>
 #include "game.h"
+#include "action.h"
 
 using namespace mahjong;
 
@@ -60,13 +62,12 @@ TEST(GameTest, PlayRandomGame) {
 
 // 测试游戏是否可以执行多次动作。
 TEST(GameTest, PlayMultipleGames) {
-    for (int seed = 0; seed < 5; seed++) {
+    for (int seed = 0; seed < 10000; seed++) {
         Game game(seed);
         game.reset();
         int steps = 0;
         while (!game.is_game_over() && steps < 50000) {
             auto& actions = game.legal_actions();
-            if (actions.empty()) break;
             auto action = actions[0]; // always pick first action
             game.step(action);
             steps += 1;

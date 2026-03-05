@@ -16,6 +16,13 @@
 // 外部只需通过 `step` 施加动作，并读取 `legal_actions` 与局结果即可。
 namespace mahjong {
 
+// 一局流局原因类型（荒牌流局、四開槓、九種九牌等）。
+enum class DrawReason {
+    Exhaustive,   // 荒牌流局
+    FourKans,     // 四開槓
+    Kyushukyuhai  // 九種九牌流局
+};
+
 // 引擎当前所处阶段，决定下一步可接受的动作集合。
 enum class Phase {
     GAME_OVER,      // 整个半庄对局已结束
@@ -157,7 +164,7 @@ private:
 
     // Round/game end
     StepResult end_round_win(int winner, int loser, bool is_tsumo, int win_tile);
-    StepResult end_round_draw(const std::string& reason);
+    StepResult end_round_draw(DrawReason reason);
     void advance_round(bool dealer_repeat);
     bool check_game_end() const;
 

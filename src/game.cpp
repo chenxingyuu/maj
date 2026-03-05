@@ -5,6 +5,18 @@
 
 namespace mahjong {
 
+static std::string draw_reason_to_string(DrawReason reason) {
+    switch (reason) {
+        case DrawReason::Exhaustive:
+            return "荒牌流局";
+        case DrawReason::FourKans:
+            return "四開槓";
+        case DrawReason::Kyushukyuhai:
+            return "九種九牌流局";
+    }
+    return "";
+}
+
 Game::Game() : rng_(std::random_device{}()) {}
 Game::Game(uint64_t seed) : rng_(seed) {}
 
@@ -55,118 +67,153 @@ std::array<int, 4> Game::get_scores() const {
 }
 
 // -------- 一局（Round）的生命周期 --------
-
+// 开始一局。
 void Game::start_round() {
+    // 重置牌山。
     wall_ = Wall();
+    // 洗牌。
     wall_.shuffle(rng_);
 
+    // 重置玩家。
     for (int i = 0; i < 4; i++) {
+        // 重置玩家。
         players_[i].reset_for_round();
+        // 设置玩家座位风。
         players_[i].seat_wind = (i - dealer() + 4) % 4;
     }
 
+    // 重置巡目。
     turn_count_ = 0;
+    // 重置第一局无中断。
     first_uninterrupted_turn_ = true;
+    // 重置连杠次数。
     consecutive_kan_count_ = 0;
+    // 重置总杠次数。
     total_kan_count_ = 0;
+    // 重置最近一次打牌。
     last_discard_ = -1;
+    // 重置最近一次打牌玩家。
     last_discard_player_ = -1;
+    // 重置立直等待。
     pending_riichi_ = false;
 
+    // 发牌。
     deal_tiles();
     do_draw(dealer());
 }
 
+// 发牌。
 void Game::deal_tiles() {
+    // 发三圈牌。
     for (int round = 0; round < 3; round++) {
+        // 遍历所有玩家。
         for (int p = 0; p < 4; p++) {
             int who = (dealer() + p) % 4;
+            // 发四张牌。
             for (int t = 0; t < 4; t++) {
+                // 摸牌。
                 int tid = wall_.draw();
+                // 添加牌到玩家手牌。
                 players_[who].add_tile(tid);
             }
         }
     }
+    // 发最后一张牌。
     for (int p = 0; p < 4; p++) {
         int who = (dealer() + p) % 4;
+        // 摸最后一张牌。
         int tid = wall_.draw();
+        // 添加牌到玩家手牌。
         players_[who].add_tile(tid);
     }
 }
 
+// 摸牌。
 void Game::do_draw(int player) {
+    // 获取牌山。
     int tid = wall_.draw();
+    // 若牌山为空，则流局。
     if (tid < 0) {
         // Wall exhausted - exhaustive draw
-        auto result = end_round_draw("荒牌流局");
+        auto result = end_round_draw(DrawReason::Exhaustive);
         phase_ = result.game_over ? Phase::GAME_OVER : Phase::ROUND_START;
         return;
     }
+    // 添加牌到玩家手牌。
     players_[player].add_tile(tid);
+    // 设置当前玩家。
     current_player_ = player;
     turn_count_ += 1;
+    // 生成摸牌动作。
     generate_draw_actions(player);
+    // 设置阶段。
     phase_ = Phase::AFTER_DRAW;
 }
 
 // -------- 合法动作生成（摸牌后/打牌后）--------
 
+// 生成摸牌动作。
 void Game::generate_draw_actions(int player) {
+    // 清空合法动作。
     legal_actions_.clear();
+    // 获取玩家。
     auto& p = players_[player];
-
-    // Tsumo
+    // 若可以自摸，则添加自摸动作。
     if (can_tsumo(player)) {
         Action a;
         a.type = ActionType::Tsumo;
         legal_actions_.push_back(a);
     }
 
-    // Kyushukyuhai
+    // 若可以九种九牌，则添加九种九牌动作。
     if (check_kyushukyuhai(player)) {
         Action a;
         a.type = ActionType::Kyushukyuhai;
         legal_actions_.push_back(a);
     }
 
-    // Ankan
+    // 若可以暗杠，则添加暗杠动作。
     if (can_ankan(player)) {
+        // 遍历所有牌种。
         for (int t = 0; t < kNumTileTypes; t++) {
+            // 若手牌中该牌种有 4 张，则添加暗杠动作。
             if (p.hand.count(t) == 4) {
-                if (p.riichi) {
-                    // During riichi, can only ankan if it doesn't change waiting tiles
-                    Hand temp = p.hand;
-                    temp.remove(t); temp.remove(t); temp.remove(t); temp.remove(t);
-                    temp.add(t); // leave one hypothetical, actually we check tenpai structure
-                    // Simplified: allow ankan during riichi only if the tile isn't in any waiting
-                    // For now, allow it (TODO: strict check)
-                }
+                // 添加暗杠动作。
                 Action a;
                 a.type = ActionType::Ankan;
                 a.target = t;
-                // Find 4 tile_ids for this type
+                // 查找该牌种的 4 张牌。
                 for (auto tid : p.hand_tiles) {
+                    // 若该牌种的牌 ID 与该牌种相同，则设置牌 ID。
                     if (tile_type(tid) == t) {
                         if (a.tile == -1) a.tile = tid;
                     }
                 }
+                // 添加暗杠动作。
                 legal_actions_.push_back(a);
             }
         }
     }
 
-    // Kakan
+    // 若可以加杠，则添加加杠动作。
     if (can_kakan(player)) {
+        // 遍历所有副露。
         for (auto& m : p.melds) {
+            // 若副露类型不为碰，则跳过。
             if (m.type != MeldType::Pon) continue;
             int mt = m.first_tile_type();
+            // 若手牌中该牌种有 1 张，则添加加杠动作。
             if (p.hand.count(mt) >= 1) {
+                // 添加加杠动作。
                 Action a;
                 a.type = ActionType::Kakan;
                 a.target = mt;
+                // 遍历手牌。
                 for (auto tid : p.hand_tiles) {
+                    // 若该牌种的牌 ID 与该牌种相同，则设置牌 ID。
                     if (tile_type(tid) == mt) { a.tile = tid; break; }
                 }
+                // 添加加杠动作。
                 legal_actions_.push_back(a);
             }
         }
@@ -174,14 +221,22 @@ void Game::generate_draw_actions(int player) {
 
     // Riichi + Discard
     if (can_riichi(player)) {
+        // 创建立直牌种集合。
         std::set<int> riichi_types;
+        // 遍历手牌。
         for (auto tid : p.hand_tiles) {
+            // 获取牌种。   
             int tt = tile_type(tid);
+            // 若该牌种已在立直牌种集合中，则跳过。
             if (riichi_types.count(tt)) continue;
+            // 创建临时手牌。
             Hand temp = p.hand;
+            // 移除该牌种。
             temp.remove(tt);
+            // 若临时手牌的向听数为 0，则添加立直动作。
             if (temp.shanten() == 0) {
                 riichi_types.insert(tt);
+                // 添加立直动作。
                 Action a;
                 a.type = ActionType::Riichi;
                 a.tile = tid;
@@ -192,17 +247,23 @@ void Game::generate_draw_actions(int player) {
 
     // Discard
     if (p.riichi) {
-        // Must tsumogiri during riichi
+        // 若立直，则添加摸切动作。
         Action a;
         a.type = ActionType::Discard;
         a.tile = p.drawn_tile();
         legal_actions_.push_back(a);
     } else {
+        // 若不立直，则添加摸切动作。
         std::set<int> discard_types;
+        // 遍历手牌。
         for (auto tid : p.hand_tiles) {
+            // 获取牌种。
             int tt = tile_type(tid);
+            // 若该牌种已在摸切牌种集合中，则跳过。
             if (discard_types.count(tt)) continue;
+            // 添加摸切牌种。
             discard_types.insert(tt);
+            // 添加摸切动作。
             Action a;
             a.type = ActionType::Discard;
             a.tile = tid;
@@ -211,15 +272,23 @@ void Game::generate_draw_actions(int player) {
     }
 }
 
+// 生成摸切动作。
 void Game::generate_discard_after_call(int player) {
+    // 清空合法动作。
     legal_actions_.clear();
+    // 获取玩家。
     auto& p = players_[player];
-
+    // 创建立直牌种集合。
     std::set<int> discard_types;
+    // 遍历手牌。
     for (auto tid : p.hand_tiles) {
+        // 获取牌种。
         int tt = tile_type(tid);
+        // 若该牌种已在摸切牌种集合中，则跳过。
         if (discard_types.count(tt)) continue;
+        // 添加摸切牌种。
         discard_types.insert(tt);
+        // 添加摸切动作。
         Action a;
         a.type = ActionType::Discard;
         a.tile = tid;
@@ -227,20 +296,19 @@ void Game::generate_discard_after_call(int player) {
     }
 }
 
+// 生成吃碰杠动作。
 void Game::generate_call_actions(int discarding_player, int discard_tile) {
+    // 清空合法动作。
     legal_actions_.clear();
+    // 获取牌种。
     int dt = tile_type(discard_tile);
-
-    // Check each player for possible calls, in priority order
-    // We'll present decisions one at a time. Start with Ron (highest priority)
-    // Then Pon/Kan, then Chi
-
-    // Find the next player who can act
+    // 遍历所有玩家。
     for (int offset = 1; offset <= 3; offset++) {
         int p = (discarding_player + offset) % 4;
 
-        // Ron
+        // 若可以荣和，则添加荣和动作。
         if (can_ron(p, dt) && !is_furiten(p)) {
+            // 添加荣和动作。
             Action a;
             a.type = ActionType::Ron;
             a.tile = discard_tile;
@@ -248,10 +316,11 @@ void Game::generate_call_actions(int discarding_player, int discard_tile) {
         }
     }
 
-    // Pon (any player)
+    // 若可以碰，则添加碰动作。
     for (int offset = 1; offset <= 3; offset++) {
         int p = (discarding_player + offset) % 4;
         if (can_pon(p, discard_tile)) {
+            // 添加碰动作。
             Action a;
             a.type = ActionType::Pon;
             a.tile = discard_tile;
@@ -260,48 +329,52 @@ void Game::generate_call_actions(int discarding_player, int discard_tile) {
         }
     }
 
-    // Minkan (any player)
+    // 若可以明杠，则添加明杠动作。
     for (int offset = 1; offset <= 3; offset++) {
         int p = (discarding_player + offset) % 4;
         if (can_minkan(p, discard_tile)) {
+            // 添加明杠动作。
             Action a;
             a.type = ActionType::Minkan;
             a.tile = discard_tile;
-            a.target = p;
+            a.target = p;   
             legal_actions_.push_back(a);
         }
-    }
-
-    // Chi (shimocha only)
+    }   
+    // 若可以吃，则添加吃动作。
     int shimocha = (discarding_player + 1) % 4;
     if (can_chi(shimocha, discard_tile)) {
+        // 获取牌种。
         int dt_type = tile_type(discard_tile);
+        // 获取牌种数量。
         int num = number_of(dt_type);
+        // 获取牌种基数。
         int suit_base = (dt_type / 9) * 9;
-
-        // Check all possible chi patterns
-        // Pattern: dt is rightmost (need dt-2, dt-1)
+        // 若牌种数量大于等于 2，且手牌中该牌种有 2 张，则添加吃动作。
         if (num >= 2 && players_[shimocha].hand.count(dt_type - 2) > 0 &&
             players_[shimocha].hand.count(dt_type - 1) > 0) {
+            // 添加吃动作。
             Action a;
             a.type = ActionType::Chi;
             a.tile = discard_tile;
-            a.target = dt_type - 2;  // first tile of sequence
+            a.target = dt_type - 2;  // 第一个牌种。
             legal_actions_.push_back(a);
         }
-        // Pattern: dt is middle (need dt-1, dt+1)
+        // 若牌种数量大于等于 1，且手牌中该牌种有 1 张，则添加吃动作。
         if (num >= 1 && num <= 7 &&
             players_[shimocha].hand.count(dt_type - 1) > 0 &&
             players_[shimocha].hand.count(dt_type + 1) > 0) {
+            // 添加吃动作。
             Action a;
             a.type = ActionType::Chi;
             a.tile = discard_tile;
             a.target = dt_type - 1;
             legal_actions_.push_back(a);
         }
-        // Pattern: dt is leftmost (need dt+1, dt+2)
+        // 若牌种数量小于等于 6，且手牌中该牌种有 1 张，则添加吃动作。
         if (num <= 6 && players_[shimocha].hand.count(dt_type + 1) > 0 &&
             players_[shimocha].hand.count(dt_type + 2) > 0) {
+            // 添加吃动作。
             Action a;
             a.type = ActionType::Chi;
             a.tile = discard_tile;
@@ -310,108 +383,136 @@ void Game::generate_call_actions(int discarding_player, int discard_tile) {
         }
     }
 
-    // Always can pass
+    // 若可以过，则添加过动作。
     Action pass;
     pass.type = ActionType::Pass;
     legal_actions_.push_back(pass);
 
-    // Find highest priority player for this decision
+    // 若合法动作不为空，则找到最高优先级玩家。
     if (!legal_actions_.empty()) {
-        // Priority: Ron > Pon/Kan > Chi > Pass
+        // 优先级：荣和 > 碰/杠 > 吃 > 过
+        // 遍历所有合法动作。
         for (auto& a : legal_actions_) {
+            // 若动作类型为荣和，则找到荣和玩家。
             if (a.type == ActionType::Ron) {
-                // Find the Ron player
+                // 遍历所有玩家。
                 for (int offset = 1; offset <= 3; offset++) {
+                    // 获取玩家。
                     int p = (discarding_player + offset) % 4;
+                    // 若可以荣和，且不是振听，则设置当前玩家。
                     if (can_ron(p, dt) && !is_furiten(p)) {
                         current_player_ = p;
+                        // 返回。
                         return;
                     }
                 }
             }
         }
 
-        // Filter to just the current player's actions
-        // For simplicity, present all options to the first eligible player
-        // with the highest priority action
+        // 过滤掉当前玩家的动作。
+        // 遍历所有合法动作。
         for (auto& a : legal_actions_) {
+            // 若动作类型为碰或杠，则设置当前玩家。
             if (a.type == ActionType::Pon || a.type == ActionType::Minkan) {
                 current_player_ = a.target;
+                // 返回。
                 break;
             }
+            // 若动作类型为吃，则设置当前玩家。
             if (a.type == ActionType::Chi) {
                 current_player_ = shimocha;
+                // 返回。
                 break;
             }
         }
     }
 
-    // Filter actions to only those for current_player_
+    // 过滤掉当前玩家的动作。
     std::vector<Action> filtered;
     for (auto& a : legal_actions_) {
         if (a.type == ActionType::Pass) {
+            // 添加过动作。
             filtered.push_back(a);
         } else if (a.type == ActionType::Ron && can_ron(current_player_, dt) && !is_furiten(current_player_)) {
+            // 添加荣和动作。
             filtered.push_back(a);
         } else if ((a.type == ActionType::Pon || a.type == ActionType::Minkan) && a.target == current_player_) {
+            // 添加碰或杠动作。
             filtered.push_back(a);
         } else if (a.type == ActionType::Chi && current_player_ == shimocha) {
+            // 添加吃动作。
             filtered.push_back(a);
         }
     }
+    // 设置合法动作。
     legal_actions_ = filtered;
 
-    // If only Pass, skip call phase
+    // 若合法动作只有一个，且动作类型为过，则跳过吃碰杠阶段。
     if (legal_actions_.size() == 1 && legal_actions_[0].type == ActionType::Pass) {
-        // No calls possible, advance to next draw
+        // 获取下一个玩家。
         int next = (discarding_player + 1) % 4;
         if (wall_.is_empty()) {
-            auto result = end_round_draw("荒牌流局");
+            // 流局。
+            auto result = end_round_draw(DrawReason::Exhaustive);
+            // 若流局结束，则设置阶段为整个对局结束。
             if (result.game_over) {
                 phase_ = Phase::GAME_OVER;
+            // 若流局未结束，则重新开始一局。
             } else {
                 start_round();
+                // 返回。
             }
             return;
         }
+        // 摸牌。
         do_draw(next);
     }
 }
 
 // -------- Step --------
-
+// 施加一个动作并推进状态机，返回本步结果（可能结束一局/整场）。
 StepResult Game::step(const Action& action) {
     StepResult sr;
-
+    // 根据动作类型处理。
     switch (action.type) {
         case ActionType::Discard:
+            // 处理摸切动作。
             sr = handle_discard(action);
             break;
         case ActionType::Tsumo:
+            // 处理自摸动作。
             sr = handle_tsumo();
             break;
         case ActionType::Ron:
+            // 处理荣和动作。
             sr = handle_ron(current_player_, last_discard_player_, last_discard_);
             break;
         case ActionType::Chi:
+            // 处理吃动作。
             sr = handle_chi(action);
             break;
         case ActionType::Pon:
+            // 处理碰动作。
             sr = handle_pon(action);
             break;
         case ActionType::Ankan:
+            // 处理暗杠动作。
             sr = handle_ankan(action);
             break;
         case ActionType::Minkan:
+            // 处理明杠动作。
             sr = handle_minkan(action);
             break;
         case ActionType::Kakan:
+            // 处理加杠动作。
             sr = handle_kakan(action);
             break;
         case ActionType::Riichi:
+            // 处理立直动作。
             sr = handle_riichi(action);
             break;
         case ActionType::Pass:
+            // 处理过动作。
             sr = handle_pass();
             break;
         case ActionType::Kyushukyuhai:
@@ -420,79 +521,102 @@ StepResult Game::step(const Action& action) {
         default:
             break;
     }
-
+    // 返回本步结果。
     return sr;
 }
 
 // -------- Action handlers --------
-
+// 处理摸切动作。
 StepResult Game::handle_discard(const Action& action) {
     auto& p = players_[current_player_];
+    // 获取牌种。
     int tid = action.tile;
     bool is_tsumogiri = (tid == p.drawn_tile());
-
+    // 移除手牌。
     p.remove_tile(tid);
+    // 添加舍牌。
     p.discards.push_back(tid);
+    // 添加自摸标记。
     p.tsumogiri.push_back(is_tsumogiri);
+    // 添加立直标记。
     p.after_riichi.push_back(p.riichi);
+    // 设置摸入牌为 -1。
     p.set_drawn_tile(-1);
 
+    // 设置最近一次舍牌。
     last_discard_ = tid;
+    // 设置最近一次舍牌玩家。
     last_discard_player_ = current_player_;
 
+    // 若存在立直标记，则设置立直标记。
     if (pending_riichi_) {
+        // 设置立直标记。
         p.riichi = true;
+        // 若巡目小于等于 4，且第一轮未中断，则设置双立直标记。
         if (turn_count_ <= 4 && first_uninterrupted_turn_) {
+            // 设置双立直标记。
             p.double_riichi = true;
         }
+        // 设置一发标记。
         p.ippatsu = true;
+        // 设置立直舍牌索引。
         p.riichi_discard_index = static_cast<int>(p.discards.size()) - 1;
+        // 扣除立直棒。
         p.score -= 1000;
+        // 增加立直棒数。
         riichi_sticks_ += 1;
+        // 清除立直标记。
         pending_riichi_ = false;
     }
 
-    // Cancel ippatsu for current player (they just discarded)
-    // Ippatsu is cancelled for everyone when a call happens or after their next draw
+    // 清除当前玩家的一发标记。
+    // 当吃碰杠发生或当前玩家下次摸牌后，一发标记被清除。
     for (int i = 0; i < 4; i++) {
+        // 若玩家不是当前玩家，且存在一发标记，则清除一发标记。
         if (i != current_player_ && players_[i].ippatsu) {
-            // ippatsu is valid until their next discard opportunity
+            // 清除一发标记。
+            players_[i].ippatsu = false;
         }
     }
-
+    // 设置第一轮未中断标记。
     first_uninterrupted_turn_ = first_uninterrupted_turn_ && (turn_count_ <= 4);
-
-    // Check for calls on this discard
+    // 生成吃碰杠动作。
     phase_ = Phase::AFTER_DISCARD;
     generate_call_actions(current_player_, tid);
-
+    // 返回本步结果。
     return make_step_result();
 }
 
+// 处理自摸动作。
 StepResult Game::handle_tsumo() {
+    // 获取当前玩家。
     int player = current_player_;
+    // 获取摸入牌。
     int win_tile = players_[player].drawn_tile();
+    // 和牌。
     return end_round_win(player, -1, true, win_tile);
 }
-
+// 处理荣和动作。   
 StepResult Game::handle_ron(int winner, int loser, int tile) {
     return end_round_win(winner, loser, false, tile);
 }
-
+// 处理吃动作。
 StepResult Game::handle_chi(const Action& action) {
+    // 获取吃动作的目标玩家。
     int player = (last_discard_player_ + 1) % 4;  // shimocha
+    // 获取吃动作的目标玩家。
     auto& p = players_[player];
+    // 获取吃动作的目标牌种。
     int dt = tile_type(action.tile);
+    // 获取吃动作的目标牌种。
     int seq_start = action.target;
 
-    // Cancel ippatsu for all players
+    // 清除所有玩家的一发标记。
     for (int i = 0; i < 4; i++) players_[i].ippatsu = false;
     first_uninterrupted_turn_ = false;
 
-    // Remove from discarding player's river
-    // (already removed from hand, tile is in discard pile)
-
-    // Build meld
+    // 移除吃动作的目标牌从手牌中移除。
+    // 构建吃动作的面子。
     Meld m;
     m.type = MeldType::Chi;
     m.called_tile = static_cast<uint8_t>(action.tile);
@@ -501,9 +625,12 @@ StepResult Game::handle_chi(const Action& action) {
     m.tiles[0] = static_cast<uint8_t>(action.tile);
 
     int idx = 1;
+    // 遍历吃动作的目标牌种。
     for (int tt = seq_start; tt < seq_start + 3; tt++) {
         if (tt == dt) continue;
+        // 遍历手牌。
         for (auto it = p.hand_tiles.begin(); it != p.hand_tiles.end(); ++it) {
+            // 若牌种相同，则跳过。
             if (tile_type(*it) == tt) {
                 m.tiles[idx] = static_cast<uint8_t>(*it);
                 idx += 1;
@@ -512,581 +639,861 @@ StepResult Game::handle_chi(const Action& action) {
             }
         }
     }
-
+    // 添加面子。
     p.melds.push_back(m);
+    // 设置当前玩家。
     current_player_ = player;
+    // 设置阶段为吃碰杠阶段。
     phase_ = Phase::AFTER_CHI_PON;
+    // 生成吃碰杠动作。
     generate_discard_after_call(player);
+    // 返回本步结果。
 
     return make_step_result();
 }
 
+// 处理碰动作。
 StepResult Game::handle_pon(const Action& action) {
+    // 获取碰动作的目标玩家。
     int player = action.target;
+    // 获取碰动作的目标玩家。
     auto& p = players_[player];
+    // 获取碰动作的目标牌种。
     int dt = tile_type(action.tile);
 
+    // 清除所有玩家的一发标记。
     for (int i = 0; i < 4; i++) players_[i].ippatsu = false;
+    // 设置第一轮未中断标记。
     first_uninterrupted_turn_ = false;
 
+    // 构建碰动作的面子。
     Meld m;
     m.type = MeldType::Pon;
     m.called_tile = static_cast<uint8_t>(action.tile);
+    // 设置碰动作的来源玩家。
     m.from_who = static_cast<uint8_t>((last_discard_player_ - player + 4) % 4);
+    // 设置碰动作的面子牌数。
     m.tile_count = 3;
+    // 设置碰动作的面子牌。
     m.tiles[0] = static_cast<uint8_t>(action.tile);
 
     int idx = 1;
+    // 遍历碰动作的目标牌种。
     int count = 0;
     for (auto it = p.hand_tiles.begin(); it != p.hand_tiles.end() && count < 2;) {
+        // 若牌种相同，则跳过。
         if (tile_type(*it) == dt) {
+            // 添加碰动作的面子牌。
             m.tiles[idx] = static_cast<uint8_t>(*it);
             idx += 1;
             count += 1;
+            // 移除碰动作的目标牌。
             p.hand.remove(dt);
             it = p.hand_tiles.erase(it);
         } else {
             ++it;
         }
     }
-
+    // 添加碰动作的面子。
     p.melds.push_back(m);
+    // 设置当前玩家。
     current_player_ = player;
+    // 设置阶段为吃碰杠阶段。
     phase_ = Phase::AFTER_CHI_PON;
+    // 生成吃碰杠动作。
     generate_discard_after_call(player);
-
+    // 返回本步结果。
     return make_step_result();
 }
 
+// 处理暗杠动作。
 StepResult Game::handle_ankan(const Action& action) {
+    // 获取暗杠动作的目标玩家。
     auto& p = players_[current_player_];
+    // 获取暗杠动作的目标牌种。
     int tt = action.target;
+    // 构建暗杠动作的面子。
 
     Meld m;
+    // 设置暗杠动作的面子类型。
     m.type = MeldType::Ankan;
+    // 设置暗杠动作的来源玩家。
     m.from_who = 0;
+    // 设置暗杠动作的面子牌数。
     m.tile_count = 4;
 
     int idx = 0;
+    // 遍历暗杠动作的目标牌种。
     for (auto it = p.hand_tiles.begin(); it != p.hand_tiles.end();) {
+        // 若牌种相同，则跳过。
         if (tile_type(*it) == tt && idx < 4) {
+            // 添加暗杠动作的面子牌。
             m.tiles[idx] = static_cast<uint8_t>(*it);
             idx += 1;
+            // 移除暗杠动作的目标牌。
             p.hand.remove(tt);
+            // 移除暗杠动作的目标牌。
             it = p.hand_tiles.erase(it);
         } else {
             ++it;
         }
     }
+    // 设置暗杠动作的被杠牌。
     m.called_tile = m.tiles[0];
+    // 添加暗杠动作的面子。
     p.melds.push_back(m);
-
+    // 增加暗杠次数。
     total_kan_count_ += 1;
-    // Suukaikan (四開槓): abortive draw when four kans are formed
-    // by multiple players. If a single player has all four kans,
-    // the hand continues to allow the Suukantsu yakuman.
+    // 检查四開槓。
     {
+        // 统计总杠数。
         int total_kans = 0;
+        // 统计有杠的玩家数。
         int players_with_kans = 0;
+        // 统计最后一个有杠的玩家。
         int last_player_with_kans = -1;
+        // 遍历所有玩家。
         for (int i = 0; i < 4; ++i) {
+            // 统计该玩家的面子数。
             int kc = 0;
+            // 遍历该玩家的面子。
             for (auto& m2 : players_[i].melds) {
                 if (m2.is_kan()) kc += 1;
             }
+            // 若该玩家有杠，则增加有杠的玩家数。
             if (kc > 0) {
                 players_with_kans += 1;
+                // 设置最后一个有杠的玩家。
                 last_player_with_kans = i;
             }
+            // 增加总杠数。
             total_kans += kc;
         }
+        // 若总杠数大于等于 4，则检查四開槓。
         if (total_kans >= 4) {
+            // 若只有一个玩家有杠，则检查该玩家是否有四个以上的杠。
             bool single_player_all_four = (players_with_kans == 1);
             if (single_player_all_four) {
+                // 统计该玩家的面子数。
                 int kc = 0;
                 for (auto& m2 : players_[last_player_with_kans].melds) {
                     if (m2.is_kan()) kc += 1;
                 }
+                // 若该玩家有四个以上的杠，则设置为 true。
                 single_player_all_four = (kc >= 4);
             }
+            // 若该玩家没有四个以上的杠，则流局。
             if (!single_player_all_four) {
-                return end_round_draw("四開槓");
+                // 流局。
+                return end_round_draw(DrawReason::FourKans);
             }
         }
     }
+    // 揭示新的宝牌指示牌。
     wall_.reveal_new_dora();
 
-    // Draw from rinshan
+    // 从岭上摸牌。
     int rinshan_tile = wall_.draw_rinshan();
+    // 若岭上没有牌，则流局。
     if (rinshan_tile < 0) {
-        return end_round_draw("荒牌流局");
+        // 流局。
+        return end_round_draw(DrawReason::Exhaustive);
     }
+    // 添加摸到的牌。
     p.add_tile(rinshan_tile);
-
+    // 设置阶段为摸牌阶段。
     phase_ = Phase::AFTER_DRAW;
+    // 生成摸牌动作。
     generate_draw_actions(current_player_);
-
+    // 返回本步结果。
     return make_step_result();
 }
 
+// 处理明杠动作。
 StepResult Game::handle_minkan(const Action& action) {
+    // 获取明杠动作的目标玩家。
     int player = action.target;
+    // 获取明杠动作的目标玩家。
     auto& p = players_[player];
+    // 获取明杠动作的目标牌种。
     int dt = tile_type(action.tile);
 
+    // 清除所有玩家的一发标记。
     for (int i = 0; i < 4; i++) players_[i].ippatsu = false;
+    // 设置第一轮未中断标记。
     first_uninterrupted_turn_ = false;
 
+    // 构建明杠动作的面子。
     Meld m;
+    // 设置明杠动作的面子类型。
     m.type = MeldType::Minkan;
+    // 设置明杠动作的来源玩家。
     m.called_tile = static_cast<uint8_t>(action.tile);
+    // 设置明杠动作的来源玩家。
     m.from_who = static_cast<uint8_t>((last_discard_player_ - player + 4) % 4);
+    // 设置明杠动作的面子牌数。
     m.tile_count = 4;
+    // 设置明杠动作的面子牌。
     m.tiles[0] = static_cast<uint8_t>(action.tile);
 
     int idx = 1;
+    // 遍历明杠动作的目标牌种。
     int count = 0;
     for (auto it = p.hand_tiles.begin(); it != p.hand_tiles.end() && count < 3;) {
+        // 若牌种相同，则跳过。
         if (tile_type(*it) == dt) {
             m.tiles[idx] = static_cast<uint8_t>(*it);
             idx += 1;
             count += 1;
+            // 移除明杠动作的目标牌。
             p.hand.remove(dt);
+            // 移除明杠动作的目标牌。
             it = p.hand_tiles.erase(it);
         } else {
             ++it;
         }
     }
-
+    // 添加明杠动作的面子。
     p.melds.push_back(m);
 
     total_kan_count_ += 1;
+    // 检查四開槓。
     {
+        // 统计总杠数。
         int total_kans = 0;
+        // 统计有杠的玩家数。
         int players_with_kans = 0;
+        // 统计最后一个有杠的玩家。
         int last_player_with_kans = -1;
+        // 遍历所有玩家。
         for (int i = 0; i < 4; ++i) {
+            // 统计该玩家的面子数。
             int kc = 0;
+            // 遍历该玩家的面子。
             for (auto& m2 : players_[i].melds) {
                 if (m2.is_kan()) kc += 1;
             }
+            // 若该玩家有杠，则增加有杠的玩家数。
             if (kc > 0) {
                 players_with_kans += 1;
+                // 设置最后一个有杠的玩家。
                 last_player_with_kans = i;
             }
+            // 增加总杠数。
             total_kans += kc;
         }
+        // 若总杠数大于等于 4，则检查四開槓。
         if (total_kans >= 4) {
+            // 若只有一个玩家有杠，则检查该玩家是否有四个以上的杠。
             bool single_player_all_four = (players_with_kans == 1);
             if (single_player_all_four) {
+                // 统计该玩家的面子数。
                 int kc = 0;
                 for (auto& m2 : players_[last_player_with_kans].melds) {
                     if (m2.is_kan()) kc += 1;
                 }
                 single_player_all_four = (kc >= 4);
             }
+            // 若该玩家没有四个以上的杠，则流局。
             if (!single_player_all_four) {
-                return end_round_draw("四開槓");
+                // 流局。
+                return end_round_draw(DrawReason::FourKans);
             }
         }
     }
+    // 揭示新的宝牌指示牌。
     wall_.reveal_new_dora();
-
+    // 从岭上摸牌。
     int rinshan_tile = wall_.draw_rinshan();
+    // 若岭上没有牌，则流局。
     if (rinshan_tile < 0) {
-        return end_round_draw("荒牌流局");
+        // 流局。
+        return end_round_draw(DrawReason::Exhaustive);
     }
+    // 添加摸到的牌。
     p.add_tile(rinshan_tile);
-
-    current_player_ = player;
+    // 设置阶段为摸牌阶段。
     phase_ = Phase::AFTER_DRAW;
+    // 生成摸牌动作。
     generate_draw_actions(player);
-
+    // 返回本步结果。
     return make_step_result();
 }
 
+// 处理加杠动作。
 StepResult Game::handle_kakan(const Action& action) {
+    // 获取加杠动作的目标玩家。
     auto& p = players_[current_player_];
+    // 获取加杠动作的目标牌种。
     int tt = action.target;
+    // 获取加杠动作的目标牌。
     int tid = action.tile;
 
-    // Find the pon meld and upgrade
+    // 查找碰动作的面子并升级为加杠动作。
     for (auto& m : p.melds) {
         if (m.type == MeldType::Pon && m.first_tile_type() == tt) {
+            // 设置加杠动作的面子类型。
             m.type = MeldType::Kakan;
+            // 设置加杠动作的面子牌。
             m.tiles[3] = static_cast<uint8_t>(tid);
+            // 设置加杠动作的面子牌数。
             m.tile_count = 4;
+            // 跳出循环。
             break;
         }
     }
 
+    // 移除加杠动作的目标牌。
     p.remove_tile(tid);
+    // 增加总杠数。
     total_kan_count_ += 1;
-
-    // Check for chankan ron from other players
-    // (simplified: skip chankan for now, just continue)
-
+    // 检查抢杠荣和。
     {
+        // 统计总杠数。
         int total_kans = 0;
+        // 统计有杠的玩家数。
         int players_with_kans = 0;
+        // 统计最后一个有杠的玩家。
         int last_player_with_kans = -1;
+        // 遍历所有玩家。
         for (int i = 0; i < 4; ++i) {
+            // 统计该玩家的面子数。
             int kc = 0;
+            // 遍历该玩家的面子。
             for (auto& m2 : players_[i].melds) {
                 if (m2.is_kan()) kc += 1;
             }
+            // 若该玩家有杠，则增加有杠的玩家数。
             if (kc > 0) {
                 players_with_kans += 1;
+                // 设置最后一个有杠的玩家。
                 last_player_with_kans = i;
+                // 增加总杠数。
             }
             total_kans += kc;
         }
+        // 若总杠数大于等于 4，则检查四開槓。
         if (total_kans >= 4) {
+            // 若只有一个玩家有杠，则检查该玩家是否有四个以上的杠。
             bool single_player_all_four = (players_with_kans == 1);
             if (single_player_all_four) {
+                // 统计该玩家的面子数。
                 int kc = 0;
+                // 遍历该玩家的面子。
                 for (auto& m2 : players_[last_player_with_kans].melds) {
+                    // 若该玩家的面子为杠，则增加杠数。
                     if (m2.is_kan()) kc += 1;
                 }
+                // 若该玩家有四个以上的杠，则设置为 true。
                 single_player_all_four = (kc >= 4);
             }
+            // 若该玩家没有四个以上的杠，则流局。
             if (!single_player_all_four) {
-                return end_round_draw("四開槓");
+                // 流局。
+                return end_round_draw(DrawReason::FourKans);
             }
         }
     }
+    // 揭示新的宝牌指示牌。
     wall_.reveal_new_dora();
+    // 从岭上摸牌。
     int rinshan_tile = wall_.draw_rinshan();
+    // 若岭上没有牌，则流局。
     if (rinshan_tile < 0) {
-        return end_round_draw("荒牌流局");
+        // 流局。
+        return end_round_draw(DrawReason::Exhaustive);
     }
+    // 添加摸到的牌。
     p.add_tile(rinshan_tile);
+    // 设置阶段为摸牌阶段。
 
     phase_ = Phase::AFTER_DRAW;
+    // 生成摸牌动作。
     generate_draw_actions(current_player_);
-
+    // 返回本步结果。
     return make_step_result();
 }
 
 StepResult Game::handle_riichi(const Action& action) {
+    // 设置立直标记。
     pending_riichi_ = true;
-    // Now discard the tile
+    // 现在打出牌。
+    // 打出牌。
     return handle_discard(action);
 }
 
 StepResult Game::handle_pass() {
-    // Check if there are other players who can still act
+    // 检查是否有其他玩家可以继续行动。
     int next_player = (last_discard_player_ + 1) % 4;
-
+    // 若岭上没有牌，则流局。
     if (wall_.is_empty()) {
-        return end_round_draw("荒牌流局");
+        // 流局。
+        return end_round_draw(DrawReason::Exhaustive);
     }
 
+    // 摸牌。
     do_draw(next_player);
+    // 返回本步结果。
     return make_step_result();
 }
 
 StepResult Game::handle_kyushukyuhai() {
-    return end_round_draw("九種九牌");
+    // 流局。
+    return end_round_draw(DrawReason::Kyushukyuhai);
 }
 
 // -------- Can-do checks --------
-
+// 检查是否可以自摸。
 bool Game::can_tsumo(int player) const {
     auto& p = players_[player];
+    // 若手牌总数不为 2，则返回 false。
     if (p.hand.total() % 3 != 2) return false;
+    // 若手牌不为和牌，则返回 false。
     if (!p.hand.is_agari()) return false;
-
+    // 构建和牌上下文。
     WinContext ctx = build_win_context(player, tile_type(p.drawn_tile()), WinType::Tsumo);
     Hand full_hand = p.hand;
+    // 查找最佳役种。
     auto best = find_best_yaku(full_hand, ctx);
+    // 若最佳役种的番数大于 0，则返回 true。
     return best.eval.total_han > 0;
 }
 
+// 检查是否可以荣和。
 bool Game::can_ron(int player, int tile_type_id) const {
     auto& p = players_[player];
+    // 创建临时手牌。
     Hand temp = p.hand;
+    // 添加目标牌。
     temp.add(tile_type_id);
+    // 若临时手牌不为和牌，则返回 false。
     if (!temp.is_agari()) return false;
+    // 构建和牌上下文。
 
     WinContext ctx = build_win_context(player, tile_type_id, WinType::Ron);
     auto best = find_best_yaku(temp, ctx);
+    // 若最佳役种的番数大于 0，则返回 true。
     return best.eval.total_han > 0;
 }
 
+// 检查是否可以立直。
 bool Game::can_riichi(int player) const {
     auto& p = players_[player];
+    // 若该玩家已立直，则返回 false。
     if (p.riichi) return false;
+    // 若该玩家不是门前清，则返回 false。
     if (!p.is_menzen()) return false;
+    // 若该玩家分数小于 1000，则返回 false。
     if (p.score < 1000) return false;
+    // 若岭上剩余牌数小于 4，则返回 false。
     if (wall_.remaining() < 4) return false;
+    // 手牌张数必须是 3n+2（含摸入牌）才可能处于听牌状态。
     if (p.hand.total() % 3 != 2) return false;
 
-    // Check if any discard leads to tenpai
+    // 检查是否可以立直。
+    // 遍历所有牌种。
     for (int t = 0; t < kNumTileTypes; t++) {
+        // 若该玩家手牌中该牌种数量为 0，则跳过。
         if (p.hand.count(t) == 0) continue;
+        // 创建临时手牌。
         Hand temp = p.hand;
+        // 移除该牌种。
         temp.remove(t);
+        // 若临时手牌的向听数为 0，则返回 true。
         if (temp.shanten() == 0) return true;
     }
+    // 若没有找到可以立直的牌种，则返回 false。
     return false;
 }
 
+// 检查是否可以暗杠。
 bool Game::can_ankan(int player) const {
     auto& p = players_[player];
+    // 若岭上剩余牌数小于 1，则返回 false。
     if (wall_.remaining() < 1) return false;
+    // 遍历所有牌种。
     for (int t = 0; t < kNumTileTypes; t++) {
-        if (p.hand.count(t) == 4) return true;
+        // 若该玩家手牌中该牌种数量为 4，则返回 true。
+        if (p.hand.count(t) == 4) {
+            // 若立直，则检查该牌是否在任何听牌结构中。
+            if (p.riichi) {
+                // 创建临时手牌。
+                Hand temp = p.hand;
+                // 移除该牌种。
+                temp.remove(t);
+                // 若临时手牌的向听数不为 0，则不添加暗杠动作。
+                if (temp.shanten() != 0) continue;
+            }
+            // 添加暗杠动作。
+            return true;
+        }   
     }
+    // 若没有找到可以暗杠的牌种，则返回 false。
     return false;
 }
 
+// 检查是否可以加杠。
 bool Game::can_kakan(int player) const {
     auto& p = players_[player];
     if (p.riichi) return false;
+    // 若岭上剩余牌数小于 1，则返回 false。
     if (wall_.remaining() < 1) return false;
+    // 遍历所有副露。
     for (auto& m : p.melds) {
+        // 若副露类型不为碰，则跳过。
         if (m.type == MeldType::Pon) {
+            // 获取副露的牌种。
             int mt = m.first_tile_type();
+            // 若手牌中该牌种有 1 张，则返回 true。
             if (p.hand.count(mt) >= 1) return true;
         }
     }
+    // 若没有找到可以加杠的牌种，则返回 false。
     return false;
 }
 
+// 检查是否可以吃。
 bool Game::can_chi(int player, int discard_tile) const {
     auto& p = players_[player];
+    // 获取牌种。
     int dt = tile_type(discard_tile);
+    // 若牌种不为字牌，则返回 false。
     if (!is_suit(dt)) return false;
+    // 若该玩家已立直，则返回 false。
     if (p.riichi) return false;
-
+    // 获取牌种的数字。
     int num = number_of(dt);
-    // Check 3 patterns
+    // 检查 3 种模式。
     if (num >= 2 && p.hand.count(dt - 2) > 0 && p.hand.count(dt - 1) > 0) return true;
+    // 若牌种数量大于等于 1，且牌种数量小于等于 7，且手牌中该牌种有 1 张，则返回 true。
     if (num >= 1 && num <= 7 && p.hand.count(dt - 1) > 0 && p.hand.count(dt + 1) > 0) return true;
+    // 若牌种数量小于等于 6，且手牌中该牌种有 1 张，则返回 true。
     if (num <= 6 && p.hand.count(dt + 1) > 0 && p.hand.count(dt + 2) > 0) return true;
     return false;
 }
 
+// 检查是否可以碰。
 bool Game::can_pon(int player, int discard_tile) const {
     auto& p = players_[player];
     if (p.riichi) return false;
+    // 获取牌种。
     int dt = tile_type(discard_tile);
+    // 若手牌中该牌种数量大于等于 2，则返回 true。
     return p.hand.count(dt) >= 2;
 }
 
+// 检查是否可以明杠。
 bool Game::can_minkan(int player, int discard_tile) const {
     auto& p = players_[player];
     if (p.riichi) return false;
+    // 若岭上剩余牌数小于 1，则返回 false。
     if (wall_.remaining() < 1) return false;
+    // 获取牌种。
     int dt = tile_type(discard_tile);
+    // 若手牌中该牌种数量大于等于 3，则返回 true。
     return p.hand.count(dt) >= 3;
 }
 
+// 检查是否可以九种九牌。
 bool Game::check_kyushukyuhai(int player) const {
+    // 若当前回合数大于 4，则返回 false。
     if (turn_count_ > 4) return false;
+    // 若第一轮未中断，则返回 false。
     if (!first_uninterrupted_turn_) return false;
+    // 获取玩家。
     auto& p = players_[player];
+    // 若玩家有副露，则返回 false。
     if (!p.discards.empty()) return false;
 
+    // 统计幺九牌种数。
     int yaochuu_kinds = 0;
+    // 遍历所有幺九牌种。
     for (int i = 0; i < kNumYaochuu; i++) {
         if (p.hand.count(kYaochuuTypes[i]) > 0) yaochuu_kinds += 1;
     }
+    // 若幺九牌种数大于等于 9，则返回 true。
     return yaochuu_kinds >= 9;
 }
 
+// 检查是否为振听。
 bool Game::is_furiten(int player) const {
     const auto& p = players_[player];
 
-    // 仅在当前处于听牌状态时才可能触发「自家河牌振听」
+    // 若玩家不处于听牌状态，则返回 false。
     if (!p.hand.is_tenpai()) {
         return false;
     }
 
-    // 当前真实的和牌种集合
+    // 获取玩家当前真实的和牌种集合。
     const auto waits = p.hand.waiting_tiles();
+    // 若等待牌集合为空，则返回 false。
     if (waits.empty()) {
-        // 理论上 tenpai 时应该有等待牌，这里防御性返回不振听
+        // 理论上 tenpai 时应该有等待牌，这里防御性返回 false。
         return false;
     }
 
     // 自家河中出现过的牌种
     std::array<bool, kNumTileTypes> discard_types{};
     discard_types.fill(false);
+    // 遍历玩家牌河中的所有牌。
     for (int tid : p.discards) {
+        // 获取牌种 ID。
         int tt = tile_type(tid);
+        // 若牌种 ID 有效，则设置为 true。
         if (tt >= 0 && tt < kNumTileTypes) {
             discard_types[tt] = true;
         }
     }
 
-    // 若任一等待牌种已在自家河中出现，则为振听
+    // 若任一等待牌种已在自家河中出现，则为振听。
+    // 遍历所有等待牌种。
     for (int wt : waits) {
+        // 若等待牌种 ID 有效，且已在自家河中出现，则返回 true。
         if (wt >= 0 && wt < kNumTileTypes && discard_types[wt]) {
             return true;
         }
     }
 
+    // 若没有找到振听的等待牌种，则返回 false。
     return false;
 }
 
+// 获取玩家可以荣和的等待牌种。
 std::vector<int> Game::ron_waiting_tiles(int player) const {
+    // 创建等待牌种集合。
     std::vector<int> waits;
+    // 遍历所有牌种。
     for (int t = 0; t < kNumTileTypes; ++t) {
+        // 若可以荣和，且不为振听，则添加到等待牌种集合。
         if (can_ron(player, t) && !is_furiten(player)) {
             waits.push_back(t);
         }
     }
+    // 返回等待牌种集合。
     return waits;
 }
 
+// 构建和牌上下文。
 WinContext Game::build_win_context(int player, int win_tile_type, WinType win_type) const {
     WinContext ctx;
-    // 和牌方式：自摸 / 荣和。
+    // 和牌方式。
     ctx.win_type = win_type;
-    // 和牌所用的牌的牌种类（0..33）。
+    // 和牌所用的牌的牌种类。
     ctx.win_tile = win_tile_type;
-    // 
+    // 场风。
     ctx.round_wind = round_wind_;
+    // 自风。
     ctx.seat_wind = players_[player].seat_wind;
+    // 是否门前清。
     ctx.is_menzen = players_[player].is_menzen();
+    // 是否立直。
     ctx.is_riichi = players_[player].riichi;
+    // 是否双立直。
     ctx.is_double_riichi = players_[player].double_riichi;
+    // 是否一发。
     ctx.is_ippatsu = players_[player].ippatsu;
+    // 是否海底捞月。
     ctx.is_haitei = wall_.is_empty() || wall_.remaining() == 0;
+    // 是否河底捞鱼。
     ctx.is_houtei = ctx.is_haitei;
+    // 是否天和。
     ctx.is_tenhou = (player == dealer() && turn_count_ <= 1 && first_uninterrupted_turn_ &&
                      win_type == WinType::Tsumo);
+    // 是否地和。
     ctx.is_chiihou = (player != dealer() && turn_count_ <= 4 && first_uninterrupted_turn_ &&
                       win_type == WinType::Tsumo && players_[player].discards.empty());
+    // 已经公开的副露。
     ctx.open_melds = players_[player].melds;
+    // 返回和牌上下文。
     return ctx;
 }
 
 // -------- Round/game end --------
 
+// 结束一局和牌。
 StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_tile) {
+    // 获取赢家。
     auto& wp = players_[winner];
+    // 获取和牌所用的牌的牌种类。
     int win_tile_type = tile_type(win_tile);
-
+    // 创建全手牌。
     Hand full_hand = wp.hand;
+    // 若不是自摸，则添加和牌所用的牌。
     if (!is_tsumo) {
+        // 添加和牌所用的牌。
         full_hand.add(win_tile_type);
     }
 
+    // 构建和牌上下文。
     WinContext ctx = build_win_context(winner, win_tile_type,
                                        is_tsumo ? WinType::Tsumo : WinType::Ron);
 
+    // 查找最佳役种。
     BestYakuResult best = find_best_yaku(full_hand, ctx);
+    // 获取庄家。
     bool is_dealer_win = (winner == dealer());
 
+    // 计算分数。
     ScoreResult score = calculate_score(best, ctx, is_dealer_win, honba_, riichi_sticks_);
 
+    // 创建本步结果。
     StepResult sr;
+    // 设置本步结果为一局结束。
     sr.round_over = true;
+    // 设置本步结果为和牌。
     sr.round_result.is_draw = false;
+    // 添加赢家。
     sr.round_result.winners.push_back(winner);
 
-    // 填充分数细节（当前仅支持单人和牌）
+    // 填充分数细节。
     sr.round_result.han = score.han;
     sr.round_result.fu = score.fu;
+    // 设置本步结果为基础点数。
     sr.round_result.base_points = score.base_points;
+    // 设置本步结果为总点数。
     sr.round_result.total_points = score.total_points;
+    // 设置本步结果为役满。
     sr.round_result.is_yakuman = score.is_yakuman;
+    // 设置本步结果为役满数量。
     sr.round_result.yakuman_count = score.yakuman_count;
+    // 设置本步结果为限制名称。
     sr.round_result.limit_name = score.limit_name;
+    // 设置本步结果为役种。
     sr.round_result.yakus = best.eval.yakus;
+    // 设置本步结果为和牌方式。
     sr.round_result.is_tsumo = is_tsumo;
+    // 设置本步结果为赢家。
     sr.round_result.winner = winner;
+    // 设置本步结果为放铳玩家。
     sr.round_result.loser = is_tsumo ? -1 : loser;
 
+    // 若为自摸，则计算分数。
     if (is_tsumo) {
+        // 遍历所有玩家。
         for (int i = 0; i < 4; i++) {
+            // 若该玩家为赢家，则设置该玩家应得的点数。
             if (i == winner) {
+                // 设置该玩家应得的点数。
                 sr.round_result.score_changes[i] = score.total_points;
             } else if (is_dealer_win) {
+                // 计算该玩家应得的点数。
                 int pay = score.ko_payment + honba_ * 100;
+                // 设置该玩家应得的点数。
                 sr.round_result.score_changes[i] = -pay;
             } else {
+                // 计算该玩家应得的点数。
                 int pay = (i == dealer()) ?
                     score.oya_payment + honba_ * 100 :
                     score.ko_payment + honba_ * 100;
+                // 设置该玩家应得的点数。
                 sr.round_result.score_changes[i] = -pay;
             }
         }
     } else {
+        // 添加放铳玩家。
         sr.round_result.losers.push_back(loser);
+        // 设置赢家应得的点数。
+        sr.round_result.score_changes[winner] = score.total_points;
+        // 设置放铳玩家应得的点数。
         sr.round_result.score_changes[winner] = score.total_points;
         sr.round_result.score_changes[loser] = -score.total_points;
     }
 
-    // Apply scores
+    // 应用分数。
     for (int i = 0; i < 4; i++) {
         players_[i].score += sr.round_result.score_changes[i];
     }
+    // 重置立直棒。
     riichi_sticks_ = 0;
 
-    // Dealer repeat?
+    // 庄家是否连庄？
     bool dealer_repeat = (winner == dealer());
     sr.round_result.dealer_repeat = dealer_repeat;
 
+    // 推进一局。
     advance_round(dealer_repeat);
+    // 检查游戏是否结束。
     sr.game_over = check_game_end();
+    // 若游戏结束，则设置阶段为整个对局结束。
     if (sr.game_over) {
         phase_ = Phase::GAME_OVER;
+    // 若游戏未结束，则重新开始一局。
     } else {
         start_round();
     }
 
+    // 返回本步结果。
     return sr;
 }
 
-StepResult Game::end_round_draw(const std::string& reason) {
+// 结束一局流局。
+StepResult Game::end_round_draw(DrawReason reason) {
+    // 创建本步结果。
     StepResult sr;
+    // 设置本步结果为流局。
     sr.round_over = true;
+    // 设置本步结果为流局。
     sr.round_result.is_draw = true;
-    sr.round_result.draw_type = reason;
+    // 设置本步结果为流局类型。
+    sr.round_result.draw_type = draw_reason_to_string(reason);
 
-    if (reason == "荒牌流局") {
-        // Tenpai payment
+    if (reason == DrawReason::Exhaustive) {
+        // 统计听牌玩家数。
         int tenpai_count = 0;
+        // 统计庄家是否听牌。
         bool dealer_tenpai = false;
+        // 遍历所有玩家。
         for (int i = 0; i < 4; i++) {
+            // 若该玩家听牌，则增加听牌玩家数。
             if (players_[i].hand.is_tenpai()) {
                 tenpai_count += 1;
+                // 若该玩家为庄家，则设置庄家听牌。
                 if (i == dealer()) dealer_tenpai = true;
             }
         }
 
+        // 若听牌玩家数大于 0 且小于 4，则计算听牌玩家应得的点数。
         if (tenpai_count > 0 && tenpai_count < 4) {
+            // 计算听牌玩家应得的点数。
             int pay_total = 3000;
+            // 计算听牌玩家应得的点数。
             int receive_each = pay_total / tenpai_count;
+            // 计算听牌玩家应得的点数。
             int pay_each = pay_total / (4 - tenpai_count);
             for (int i = 0; i < 4; i++) {
+                // 若该玩家听牌，则设置该玩家应得的点数。
                 if (players_[i].hand.is_tenpai()) {
+                    // 设置该玩家应得的点数。
                     sr.round_result.score_changes[i] = receive_each;
                 } else {
+                    // 设置该玩家应得的点数。
                     sr.round_result.score_changes[i] = -pay_each;
                 }
             }
         }
 
+        // 遍历所有玩家。
         for (int i = 0; i < 4; i++) {
+            // 增加该玩家应得的点数。
             players_[i].score += sr.round_result.score_changes[i];
         }
 
+        // 设置本步结果为庄家听牌。
         sr.round_result.dealer_repeat = dealer_tenpai;
+        // 推进一局。
         advance_round(dealer_tenpai);
     } else {
-        // Other draws: dealer repeat, keep honba
+        // 其他流局：庄家连庄，保持本场。
         sr.round_result.dealer_repeat = true;
         honba_ += 1;
     }
 
+    // 检查游戏是否结束。
     sr.game_over = check_game_end();
+    // 若游戏结束，则设置阶段为整个对局结束。
     if (sr.game_over) {
         phase_ = Phase::GAME_OVER;
+    // 若游戏未结束，则重新开始一局。
     } else {
         start_round();
     }
@@ -1094,35 +1501,48 @@ StepResult Game::end_round_draw(const std::string& reason) {
     return sr;
 }
 
+// 推进一局。
 void Game::advance_round(bool dealer_repeat) {
+    // 若庄家连庄，则增加本场。
     if (dealer_repeat) {
+        // 增加本场。
         honba_ += 1;
     } else {
+        // 增加局数。
         round_number_ += 1;
+        // 若局数为 4 的倍数，则增加场风。
         if (round_number_ % 4 == 0) {
+            // 增加场风。
             round_wind_ += 1;
         }
+        // 重置本场。
         honba_ = 0;
     }
 }
 
+// 检查游戏是否结束。
 bool Game::check_game_end() const {
+    // 若场风大于等于 2，则游戏结束。
     // Hanchan: East + South = 8 rounds
     if (round_wind_ >= 2) {
         return true;
     }
-    // Also end if any player is below 0
+    // 若任意玩家分数小于 0，则游戏结束。
     for (int i = 0; i < 4; i++) {
         if (players_[i].score < 0) return true;
     }
+    // 若游戏未结束，则返回 false。
     return false;
 }
 
+// 创建本步结果。
 StepResult Game::make_step_result(bool round_over, bool game_over) {
     StepResult sr;
+    // 设置本步结果为一局结束。
     sr.round_over = round_over;
+    // 设置本步结果为游戏结束。
     sr.game_over = game_over || (phase_ == Phase::GAME_OVER);
+    // 返回本步结果。
     return sr;
 }
-
 } // namespace mahjong
