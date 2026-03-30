@@ -25,7 +25,7 @@ build:
 	cp build/src/mahjong_cpp*.so .
 
 test:
-	cmake --build build --target test
+	cmake --build build --target test -v 
 
 clean:
 	rm -rf build
