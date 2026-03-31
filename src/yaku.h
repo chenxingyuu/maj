@@ -2,6 +2,7 @@
 #include "hand.h"
 #include "meld.h"
 #include "tile.h"
+#include "rule_config.h"
 #include <vector>
 #include <string>
 
@@ -91,6 +92,9 @@ struct YakuEvaluation {
     // 役满的个数（复合役满时大于 1）。
     int yakuman_count = 0;
 
+    // 是否允许“双倍役满”。当为 false 时，han >= 26 的役满按 1 个役满计。
+    bool allow_double_yakuman = true;
+
     void add(const std::string& name, int han, bool yakuman = false);
     // 通过役种枚举追加，tile_type >= 0 时用于役牌/場風/自風的牌种后缀。
     void add(Yaku y, int han, bool yakuman = false, int tile_type = -1);
@@ -100,10 +104,15 @@ struct YakuEvaluation {
 YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
                              const WinContext& ctx);
 
+YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
+                             const WinContext& ctx, const RuleConfig& config);
+
 // 七对子形态的役种判定。
 YakuEvaluation evaluate_chiitoitsu_yaku(const Hand& hand, const WinContext& ctx);
+YakuEvaluation evaluate_chiitoitsu_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
 // 国士无双形态的役种判定。
 YakuEvaluation evaluate_kokushi_yaku(const Hand& hand, const WinContext& ctx);
+YakuEvaluation evaluate_kokushi_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
 
 // 在所有可能的和牌分解中选择番数最高的那一种。
 struct BestYakuResult {
@@ -117,5 +126,6 @@ struct BestYakuResult {
 };
 
 BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx);
+BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
 
 } // namespace mahjong

@@ -13,6 +13,7 @@ add_executable(mahjong_tests
     test_yaku.cpp
     test_score.cpp
     test_game.cpp
+    test_rule_config.cpp
 )
 target_link_libraries(mahjong_tests PRIVATE mahjong_core GTest::gtest_main)
 include(GoogleTest)

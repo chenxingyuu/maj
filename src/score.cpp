@@ -114,10 +114,36 @@ ScoreResult calculate_score(const BestYakuResult& yaku_result,
                             const WinContext& ctx,
                             bool is_dealer,
                             int honba, int riichi_sticks) {
+    // 向后兼容：默认规则参数。
+    return calculate_score(yaku_result, ctx, is_dealer, honba, riichi_sticks, RuleConfig{});
+}
+
+ScoreResult calculate_score(const BestYakuResult& yaku_result,
+                            const WinContext& ctx,
+                            bool is_dealer,
+                            int honba, int riichi_sticks,
+                            const RuleConfig& config) {
     ScoreResult sr;
     sr.han = yaku_result.eval.total_han;
-    sr.is_yakuman = yaku_result.eval.has_yakuman;
-    sr.yakuman_count = yaku_result.eval.yakuman_count;
+
+    // 根据规则允许策略调整“役满个数”：
+    // - double yakuman：通常由 han>=26 这种类别编码为 2 个役满单位
+    // - multiple yakuman：可选择是否将多个役满单位封顶为 1
+    int yakuman_cnt = 0;
+    for (const auto& yr : yaku_result.eval.yakus) {
+        if (!yr.is_yakuman) continue;
+        if (yr.han >= 26) {
+            yakuman_cnt += config.allow_double_yakuman ? 2 : 1;
+        } else {
+            yakuman_cnt += 1;
+        }
+    }
+    if (!config.allow_multiple_yakuman && yakuman_cnt > 0) {
+        yakuman_cnt = 1;
+    }
+
+    sr.is_yakuman = yakuman_cnt > 0;
+    sr.yakuman_count = yakuman_cnt;
 
     // 役满点数只按实际役满个数（yakuman_count）计，不按番数推算；例如 31 番（平和+30 宝牌）仍按普通满贯/倍满等计。
     if (sr.is_yakuman) {
@@ -135,8 +161,8 @@ ScoreResult calculate_score(const BestYakuResult& yaku_result,
 
     sr.limit_name = sr.is_yakuman ? "役満" : get_limit_name(sr.han, sr.fu);
 
-    int honba_bonus = honba * 300;
-    int riichi_bonus = riichi_sticks * 1000;
+    int honba_bonus = honba * config.honba_bonus;
+    int riichi_bonus = riichi_sticks * config.riichi_deposit;
 
     if (is_dealer) {
         if (ctx.win_type == WinType::Tsumo) {

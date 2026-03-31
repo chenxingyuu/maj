@@ -7,6 +7,7 @@
 #include "action.h"
 #include "yaku.h"
 #include "score.h"
+#include "rule_config.h"
 #include <array>
 #include <vector>
 #include <random>
@@ -20,7 +21,10 @@ namespace mahjong {
 enum class DrawReason {
     Exhaustive,   // 荒牌流局
     FourKans,     // 四開槓
-    Kyushukyuhai  // 九種九牌流局
+    Kyushukyuhai, // 九種九牌流局
+    FourWinds,    // 四風連打（可配置）
+    FourRiichi,   // 四家立直流局（可配置）
+    TripleRon     // 三家同時荣和流局（可配置）
 };
 
 // 引擎当前所处阶段，决定下一步可接受的动作集合。
@@ -75,6 +79,8 @@ class Game {
 public:
     Game();
     explicit Game(uint64_t seed);
+    Game(uint64_t seed, const RuleConfig& cfg);
+    explicit Game(const RuleConfig& cfg);
 
     void reset();
 
@@ -112,10 +118,19 @@ public:
     // 调试/客户端使用：在当前状态和振听规则下，该玩家可以荣和哪些牌种类（0..33）。
     std::vector<int> ron_waiting_tiles(int player) const;
 
+    // 根据 RuleConfig 判定该 tile_id 是否为“红宝牌（赤ドラ）”。
+    // 这里按 tile_index 的前 N 张副本视为红宝，从而支持 0..4 张红宝。
+    bool is_red_dora(int tile_id) const;
+
 private:
     std::mt19937 rng_;
+    RuleConfig config_{};
     std::array<Player, 4> players_;
     Wall wall_;
+
+    // 记录每家在一局内的第一次舍牌的牌种（用于“四风连打”判定）。
+    // -1 表示该家还没有舍过牌。
+    std::array<int, 4> first_discard_tile_type_{{-1, -1, -1, -1}};
 
     int round_wind_ = 0;
     int round_number_ = 0;

@@ -13,12 +13,21 @@ static std::string draw_reason_to_string(DrawReason reason) {
             return "四開槓";
         case DrawReason::Kyushukyuhai:
             return "九種九牌流局";
+        case DrawReason::FourWinds:
+            return "四風連打";
+        case DrawReason::FourRiichi:
+            return "四家立直流局";
+        case DrawReason::TripleRon:
+            return "三家和了流局";
     }
     return "";
 }
 
-Game::Game() : rng_(std::random_device{}()) {}
-Game::Game(uint64_t seed) : rng_(seed) {}
+Game::Game() : rng_(std::random_device{}()), config_() {}
+Game::Game(uint64_t seed) : rng_(seed), config_() {}
+
+Game::Game(uint64_t seed, const RuleConfig& cfg) : rng_(seed), config_(cfg) {}
+Game::Game(const RuleConfig& cfg) : rng_(std::random_device{}()), config_(cfg) {}
 
 void Game::reset() {
     round_wind_ = 0;
@@ -26,7 +35,7 @@ void Game::reset() {
     honba_ = 0;
     riichi_sticks_ = 0;
     for (int i = 0; i < 4; i++) {
-        players_[i].score = 25000;
+        players_[i].score = config_.starting_points;
     }
     start_round();
 }
@@ -38,7 +47,7 @@ void Game::reset_with_wall(const std::vector<int>& tiles) {
     honba_ = 0;
     riichi_sticks_ = 0;
     for (int i = 0; i < 4; i++) {
-        players_[i].score = 25000;
+        players_[i].score = config_.starting_points;
     }
 
     // 使用自定义牌山替代随机洗牌
@@ -57,6 +66,7 @@ void Game::reset_with_wall(const std::vector<int>& tiles) {
     last_discard_ = -1;
     last_discard_player_ = -1;
     pending_riichi_ = false;
+    first_discard_tile_type_.fill(-1);
 
     deal_tiles();
     do_draw(dealer());
@@ -64,6 +74,17 @@ void Game::reset_with_wall(const std::vector<int>& tiles) {
 
 std::array<int, 4> Game::get_scores() const {
     return {players_[0].score, players_[1].score, players_[2].score, players_[3].score};
+}
+
+bool Game::is_red_dora(int tile_id) const {
+    int t = tile_type(tile_id);
+    int idx = tile_index(tile_id);
+    if (idx < 0) return false;
+    // 5m / 5p / 5s tile_type are 4 / 13 / 22 in this engine's tile_type scheme.
+    if (t == 4) return idx < config_.num_red_man;
+    if (t == 13) return idx < config_.num_red_pin;
+    if (t == 22) return idx < config_.num_red_sou;
+    return false;
 }
 
 // -------- 一局（Round）的生命周期 --------
@@ -96,6 +117,7 @@ void Game::start_round() {
     last_discard_player_ = -1;
     // 重置立直等待。
     pending_riichi_ = false;
+    first_discard_tile_type_.fill(-1);
 
     // 发牌。
     deal_tiles();
@@ -531,6 +553,7 @@ StepResult Game::handle_discard(const Action& action) {
     auto& p = players_[current_player_];
     // 获取牌种。
     int tid = action.tile;
+    int dt = tile_type(tid);
     bool is_tsumogiri = (tid == p.drawn_tile());
     // 移除手牌。
     p.remove_tile(tid);
@@ -548,6 +571,11 @@ StepResult Game::handle_discard(const Action& action) {
     // 设置最近一次舍牌玩家。
     last_discard_player_ = current_player_;
 
+    // 记录本局每家第一次舍牌的牌种（用于“四风连打”）。
+    if (first_discard_tile_type_[current_player_] == -1) {
+        first_discard_tile_type_[current_player_] = dt;
+    }
+
     // 若存在立直标记，则设置立直标记。
     if (pending_riichi_) {
         // 设置立直标记。
@@ -562,11 +590,24 @@ StepResult Game::handle_discard(const Action& action) {
         // 设置立直舍牌索引。
         p.riichi_discard_index = static_cast<int>(p.discards.size()) - 1;
         // 扣除立直棒。
-        p.score -= 1000;
+        p.score -= config_.riichi_deposit;
         // 增加立直棒数。
         riichi_sticks_ += 1;
         // 清除立直标记。
         pending_riichi_ = false;
+
+        // 四家立直流局：当完成第 4 家立直声明且满足“首轮无中断”条件时立即判定。
+        if (config_.enable_four_riichi_draw &&
+            first_uninterrupted_turn_ &&
+            turn_count_ <= 4) {
+            int riichi_cnt = 0;
+            for (int i = 0; i < 4; i++) {
+                if (players_[i].riichi) riichi_cnt += 1;
+            }
+            if (riichi_cnt == 4) {
+                return end_round_draw(DrawReason::FourRiichi);
+            }
+        }
     }
 
     // 清除当前玩家的一发标记。
@@ -580,6 +621,37 @@ StepResult Game::handle_discard(const Action& action) {
     }
     // 设置第一轮未中断标记。
     first_uninterrupted_turn_ = first_uninterrupted_turn_ && (turn_count_ <= 4);
+
+    // 四風連打：四家第一次舍牌都为风牌且三家与一家的“风牌种类”一致。
+    if (config_.enable_four_wind_draw && first_uninterrupted_turn_) {
+        bool all_discarded = true;
+        int wind_tt = first_discard_tile_type_[0];
+        if (wind_tt == -1) all_discarded = false;
+        if (all_discarded && !is_wind(wind_tt)) all_discarded = false;
+        for (int i = 1; i < 4 && all_discarded; i++) {
+            if (first_discard_tile_type_[i] == -1) { all_discarded = false; break; }
+            if (!is_wind(first_discard_tile_type_[i])) { all_discarded = false; break; }
+            if (first_discard_tile_type_[i] != wind_tt) { all_discarded = false; break; }
+        }
+        if (all_discarded) {
+            return end_round_draw(DrawReason::FourWinds);
+        }
+    }
+
+    // 三家和了流局：同一张舍牌下，若至少三家同时可荣和则直接判定。
+    if (config_.enable_triple_ron_draw) {
+        int ron_cnt = 0;
+        for (int offset = 1; offset <= 3; offset++) {
+            int rp = (current_player_ + offset) % 4;
+            if (can_ron(rp, dt) && !is_furiten(rp)) {
+                ron_cnt += 1;
+            }
+        }
+        if (ron_cnt >= 3) {
+            return end_round_draw(DrawReason::TripleRon);
+        }
+    }
+
     // 生成吃碰杠动作。
     phase_ = Phase::AFTER_DISCARD;
     generate_call_actions(current_player_, tid);
@@ -1083,8 +1155,8 @@ bool Game::can_riichi(int player) const {
     if (p.riichi) return false;
     // 若该玩家不是门前清，则返回 false。
     if (!p.is_menzen()) return false;
-    // 若该玩家分数小于 1000，则返回 false。
-    if (p.score < 1000) return false;
+    // 若该玩家分数小于立直棒押金，则返回 false。
+    if (p.score < config_.riichi_deposit) return false;
     // 若岭上剩余牌数小于 4，则返回 false。
     if (wall_.remaining() < 4) return false;
     // 手牌张数必须是 3n+2（含摸入牌）才可能处于听牌状态。
@@ -1334,7 +1406,7 @@ StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_til
     bool is_dealer_win = (winner == dealer());
 
     // 计算分数。
-    ScoreResult score = calculate_score(best, ctx, is_dealer_win, honba_, riichi_sticks_);
+    ScoreResult score = calculate_score(best, ctx, is_dealer_win, honba_, riichi_sticks_, config_);
 
     // 创建本步结果。
     StepResult sr;
@@ -1377,14 +1449,16 @@ StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_til
                 sr.round_result.score_changes[i] = score.total_points;
             } else if (is_dealer_win) {
                 // 计算该玩家应得的点数。
-                int pay = score.ko_payment + honba_ * 100;
+                int honba_each = config_.honba_bonus / 3;
+                int pay = score.ko_payment + honba_ * honba_each;
                 // 设置该玩家应得的点数。
                 sr.round_result.score_changes[i] = -pay;
             } else {
                 // 计算该玩家应得的点数。
+                int honba_each = config_.honba_bonus / 3;
                 int pay = (i == dealer()) ?
-                    score.oya_payment + honba_ * 100 :
-                    score.ko_payment + honba_ * 100;
+                    score.oya_payment + honba_ * honba_each :
+                    score.ko_payment + honba_ * honba_each;
                 // 设置该玩家应得的点数。
                 sr.round_result.score_changes[i] = -pay;
             }
@@ -1455,7 +1529,7 @@ StepResult Game::end_round_draw(DrawReason reason) {
         // 若听牌玩家数大于 0 且小于 4，则计算听牌玩家应得的点数。
         if (tenpai_count > 0 && tenpai_count < 4) {
             // 计算听牌玩家应得的点数。
-            int pay_total = 3000;
+            int pay_total = config_.exhaustive_draw_penalty;
             // 计算听牌玩家应得的点数。
             int receive_each = pay_total / tenpai_count;
             // 计算听牌玩家应得的点数。
@@ -1524,12 +1598,14 @@ void Game::advance_round(bool dealer_repeat) {
 bool Game::check_game_end() const {
     // 若场风大于等于 2，则游戏结束。
     // Hanchan: East + South = 8 rounds
-    if (round_wind_ >= 2) {
+    if (round_wind_ >= config_.round_wind_limit) {
         return true;
     }
-    // 若任意玩家分数小于 0，则游戏结束。
-    for (int i = 0; i < 4; i++) {
-        if (players_[i].score < 0) return true;
+    // 若任意玩家分数小于 0，则游戏结束（可配置）。
+    if (config_.end_on_negative) {
+        for (int i = 0; i < 4; i++) {
+            if (players_[i].score < 0) return true;
+        }
     }
     // 若游戏未结束，则返回 false。
     return false;

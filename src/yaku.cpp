@@ -12,7 +12,8 @@ void YakuEvaluation::add(const std::string& name, int han, bool yakuman) {
     yakus.push_back({name, han, yakuman});
     if (yakuman) {
         has_yakuman = true;
-        yakuman_count += (han >= 26) ? 2 : 1;
+        // double yakuman (han>=26) is counted as 2 yakuman units only when enabled.
+        yakuman_count += (han >= 26) ? (allow_double_yakuman ? 2 : 1) : 1;
     }
     total_han += han;
 }

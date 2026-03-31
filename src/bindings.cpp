@@ -49,6 +49,26 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .value("Kakan", MeldType::Kakan)
         .export_values();
 
+    // RuleConfig (customizable rule parameters)
+    py::class_<RuleConfig>(m, "RuleConfig")
+        .def(py::init<>())
+        .def_readwrite("starting_points", &RuleConfig::starting_points)
+        .def_readwrite("round_wind_limit", &RuleConfig::round_wind_limit)
+        .def_readwrite("end_on_negative", &RuleConfig::end_on_negative)
+        .def_readwrite("num_red_man", &RuleConfig::num_red_man)
+        .def_readwrite("num_red_pin", &RuleConfig::num_red_pin)
+        .def_readwrite("num_red_sou", &RuleConfig::num_red_sou)
+        .def_readwrite("allow_multiple_yakuman", &RuleConfig::allow_multiple_yakuman)
+        .def_readwrite("allow_double_yakuman", &RuleConfig::allow_double_yakuman)
+        .def_readwrite("enable_four_kan_draw", &RuleConfig::enable_four_kan_draw)
+        .def_readwrite("enable_kyushukyuhai", &RuleConfig::enable_kyushukyuhai)
+        .def_readwrite("enable_four_wind_draw", &RuleConfig::enable_four_wind_draw)
+        .def_readwrite("enable_four_riichi_draw", &RuleConfig::enable_four_riichi_draw)
+        .def_readwrite("enable_triple_ron_draw", &RuleConfig::enable_triple_ron_draw)
+        .def_readwrite("riichi_deposit", &RuleConfig::riichi_deposit)
+        .def_readwrite("honba_bonus", &RuleConfig::honba_bonus)
+        .def_readwrite("exhaustive_draw_penalty", &RuleConfig::exhaustive_draw_penalty);
+
     // Action
     py::class_<Action>(m, "Action")
         .def(py::init<>())
@@ -141,6 +161,8 @@ PYBIND11_MODULE(mahjong_cpp, m) {
     py::class_<Game>(m, "Game")
         .def(py::init<>())
         .def(py::init<uint64_t>())
+        .def(py::init<uint64_t, const RuleConfig&>())
+        .def(py::init<const RuleConfig&>())
         .def("reset", &Game::reset)
         .def("reset_with_wall", &Game::reset_with_wall,
              py::arg("tiles"),
@@ -191,7 +213,8 @@ tiles: List[int] / numpy.ndarray[int]
             }
             return doras;
         })
-        .def("ron_waiting_tiles", &Game::ron_waiting_tiles);
+        .def("ron_waiting_tiles", &Game::ron_waiting_tiles)
+        .def("is_red_dora", &Game::is_red_dora);
 
     // Tile utility functions
     m.def("tile_type", &tile_type);
@@ -290,7 +313,7 @@ tiles: List[int] / numpy.ndarray[int]
 
         bool is_dealer = (seat_wind == 0);  // 东家为庄
         BestYakuResult best = find_best_yaku(full_hand, ctx);
-        ScoreResult sr = calculate_score(best, ctx, is_dealer, honba, riichi_sticks);
+        ScoreResult sr = calculate_score(best, ctx, is_dealer, honba, riichi_sticks, RuleConfig{});
         return py::make_tuple(sr.han, sr.fu, sr.base_points, sr.total_points);
     }, py::arg("hand_tiles"), py::arg("open_melds"), py::arg("win_tile"),
        py::arg("is_tsumo"), py::arg("round_wind") = 0, py::arg("seat_wind") = 0,

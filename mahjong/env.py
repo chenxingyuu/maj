@@ -91,10 +91,18 @@ class MahjongEnv(gym.Env):
 
     metadata = {"name": "mahjong-v0"}
 
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, rule_config=None):
         super().__init__()
         self._seed = seed
-        self._game = mc.Game(seed) if seed is not None else mc.Game()
+        self._rule_config = rule_config
+        if seed is not None and rule_config is not None:
+            self._game = mc.Game(seed, rule_config)
+        elif seed is not None:
+            self._game = mc.Game(seed)
+        elif rule_config is not None:
+            self._game = mc.Game(rule_config)
+        else:
+            self._game = mc.Game()
 
         self.action_space = spaces.Discrete(ACTION_SPACE_N)
         self.observation_space = spaces.Dict({
@@ -111,7 +119,10 @@ class MahjongEnv(gym.Env):
 
     def reset(self, *, seed=None, options=None):
         if seed is not None:
-            self._game = mc.Game(seed)
+            if self._rule_config is not None:
+                self._game = mc.Game(seed, self._rule_config)
+            else:
+                self._game = mc.Game(seed)
         self._game.reset()
         self._cumulative_rewards = np.zeros(4, dtype=np.float32)
         return self._get_obs(), self._get_info()
@@ -131,7 +142,10 @@ class MahjongEnv(gym.Env):
                 - 嶺上牌：       tiles[135], 134, 133, 132
         """
         if seed is not None:
-            self._game = mc.Game(seed)
+            if self._rule_config is not None:
+                self._game = mc.Game(seed, self._rule_config)
+            else:
+                self._game = mc.Game(seed)
         # Let C++ side validate permutation and throw if invalid.
         self._game.reset_with_wall(list(tiles))
         self._cumulative_rewards = np.zeros(4, dtype=np.float32)

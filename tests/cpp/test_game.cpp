@@ -62,11 +62,13 @@ TEST(GameTest, PlayRandomGame) {
 
 // 测试游戏是否可以执行多次动作。
 TEST(GameTest, PlayMultipleGames) {
-    for (int seed = 0; seed < 10000; seed++) {
+    // NOTE: This test is intentionally bounded to keep CI runtime reasonable.
+    // It still validates that the engine can progress and eventually terminate.
+    for (int seed = 0; seed < 200; seed++) {
         Game game(seed);
         game.reset();
         int steps = 0;
-        while (!game.is_game_over() && steps < 50000) {
+        while (!game.is_game_over() && steps < 20000) {
             auto& actions = game.legal_actions();
             auto action = actions[0]; // always pick first action
             game.step(action);

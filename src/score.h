@@ -1,5 +1,6 @@
 #pragma once
 #include "yaku.h"
+#include "rule_config.h"
 
 namespace mahjong {
 
@@ -39,6 +40,13 @@ ScoreResult calculate_score(const BestYakuResult& yaku_result,
                             const WinContext& ctx,
                             bool is_dealer,
                             int honba, int riichi_sticks);
+
+// 参数化规则版本：允许通过 RuleConfig 自定义本场加点、立直棒押金以及役满倍数策略。
+ScoreResult calculate_score(const BestYakuResult& yaku_result,
+                            const WinContext& ctx,
+                            bool is_dealer,
+                            int honba, int riichi_sticks,
+                            const RuleConfig& config);
 
 // 点数向上取整到 100 点单位。
 int round_up_100(int points);
