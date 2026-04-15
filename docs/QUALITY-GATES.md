@@ -7,6 +7,12 @@
 2. Project test check:
    - `uv run pytest tests/ -q`
 
+## CI Enforcement
+
+These gates are also enforced in CI via:
+
+- `.github/workflows/harness-quality-gates.yml`
+
 ## Completion Evidence
 
 A completed task must include:
