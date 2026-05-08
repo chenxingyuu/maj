@@ -10,7 +10,7 @@
 
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
-| CRITICAL | 5 | 4 (C-1, C-2, C-3, C-4) | 1 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
+| CRITICAL | 5 | **5** (C-1 ～ C-5) | **0** | 引擎在真实对局中无法正确进行/收敛——已全部修复 |
 | HIGH | 7 | ½ (H-5 部分) | 6½ | 计分或规则违背日麻标准，影响正确性 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
@@ -21,8 +21,9 @@
 |---|---|---|---|
 | C-1 | 开放手永远无法和牌 | `a8f780a` | `tests/cpp/test_hand.cpp::IsAgariWithOpenMelds*`、`tests/python/test_open_hand_win.py::test_open_hand_can_win` |
 | C-2 | `Hand::is_tenpai` 不感知副露 | `a8f780a` | `tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue`、`tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai` |
-| C-3 | `do_draw` 在引发流局后破坏 phase | _下一次 commit_ | `tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step` |
-| C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | _下一次 commit_ | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
+| C-3 | `do_draw` 在引发流局后破坏 phase | `2a581a6` | `tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step` |
+| C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | `2a581a6` | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
+| C-5 | `Wall::set_tiles` 不校验排列合法性 | _本次 commit_ | `tests/python/test_wall_validation.py`（7 用例） |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -89,18 +90,12 @@
 - **实测（修复前）**：随机 seed=0 跑到 step=91 即触发，单次「局结束」对应 2 次 `start_round`。
 - **修复方案**：直接删去多余的 `start_round()`；统一由 `end_round_*` 负责。新增 `Game::round_start_count()` 探针 + `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` 作为回归。
 
-### C-5. `Wall::set_tiles` 实质未做合法性校验
+### ~~C-5. `Wall::set_tiles` 实质未做合法性校验~~ — **已修复**
 
 - **位置**：`src/wall.cpp:14-30`
-- **现象**：注释承诺校验 `[0, 136)` 排列，实际只 `std::sort` 了一份拷贝就拷回 `tiles_`，**没有与 `iota(0..135)` 比较**。`mahjong/env.py` 又写明"Let C++ side validate permutation and throw if invalid"，双方都假设对方履行。
-- **风险**：用户传入有重复或越界的 `tiles`，会得到非法牌山（重复牌、缺牌），后续依赖"4 张同种"上限的所有逻辑（吃/碰/杠/向听）都会内部状态损坏。
-- **修复方向**：
-
-  ```cpp
-  for (int i = 0; i < kNumTiles; i++) {
-      if (sorted[i] != i) throw std::invalid_argument("Wall::set_tiles expects permutation of 0..135");
-  }
-  ```
+- **现象**：注释承诺校验 `[0, 136)` 排列，实际只 `std::sort` 了一份拷贝就拷回 `tiles_`，**没有与 `iota(0..135)` 比较**。重复 / 越界都能静默通过。
+- **修复方案**：在已经排序的副本上逐位与 `i` 比对，任一位置不等就抛 `std::invalid_argument`（同时覆盖重复、越界两类错误）。
+- **回归测试**：`tests/python/test_wall_validation.py` 7 个用例覆盖：合法排列接收、长度过短/过长、重复元素、负数、越界高值、随机 shuffle 排列。
 
 ---
 

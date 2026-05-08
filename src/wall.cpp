@@ -9,24 +9,34 @@ namespace mahjong {
 Wall::Wall() {
     std::iota(tiles_.begin(), tiles_.end(), 0);
 }
-// 设置牌山。
-// 参数：tiles，一个包含 136 个 tile_id 的排列。
+// 设置牌山。要求 `tiles` 是 0..kNumTiles-1 的一个真排列：
+//   - 长度恰为 kNumTiles
+//   - 每个元素都在 [0, kNumTiles) 内
+//   - 没有重复元素
+// 任何不满足上述条件的输入都会抛出 std::invalid_argument，避免下游"每种牌至多 4 张"
+// 的不变量被静默破坏（BUGS.md C-5）。
 void Wall::set_tiles(const std::vector<int>& tiles) {
-    if (tiles.size() != kNumTiles) { // 如果 tiles 的数量不等于 kNumTiles，则抛出异常。
-        throw std::invalid_argument("Wall::set_tiles expects 136 tiles"); // 抛出异常。
+    if (tiles.size() != kNumTiles) {
+        throw std::invalid_argument("Wall::set_tiles expects 136 tiles");
     }
-    // 验证 tiles 是否为 [0, kNumTiles) 的一个排列，不能有缺失或重复。
-    std::array<int, kNumTiles> sorted{}; // 排序后的 tiles。
-    std::copy(tiles.begin(), tiles.end(), sorted.begin()); // 复制 tiles 到 sorted。
-    std::sort(sorted.begin(), sorted.end()); // 排序。
+    std::array<int, kNumTiles> sorted{};
+    std::copy(tiles.begin(), tiles.end(), sorted.begin());
+    std::sort(sorted.begin(), sorted.end());
+    for (int i = 0; i < static_cast<int>(kNumTiles); ++i) {
+        if (sorted[i] != i) {
+            throw std::invalid_argument(
+                "Wall::set_tiles expects a permutation of 0..135 "
+                "(no duplicates, no out-of-range tile ids)");
+        }
+    }
     std::copy(tiles.begin(), tiles.end(), tiles_.begin());
-    // Dead wall: last 14 tiles (indices 122-135) 王牌。
-    // Playable wall: first 122 tiles (indices 0-121) 可摸牌区域。
-    // Rinshan tiles: indices 135..132 岭上牌。
-    draw_pos_ = 0; // 可摸牌区域的起始位置。
-    draw_pos_end_ = 122; // 可摸牌区域的上界。
-    rinshan_pos_ = 135; // 岭上牌的起始位置。
-    dora_revealed_ = 1; // 表宝牌的枚数。
+    // Dead wall:     last 14 tiles (indices 122..135)
+    // Playable wall: first 122 tiles (indices 0..121)
+    // Rinshan tiles: indices 135..132（杠牌时由高往低取）
+    draw_pos_ = 0;
+    draw_pos_end_ = 122;
+    rinshan_pos_ = 135;
+    dora_revealed_ = 1;
 }
 
 // 洗牌。
