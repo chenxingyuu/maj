@@ -240,26 +240,22 @@ int Hand::shanten_kokushi() const {
     return 13 - unique - (has_pair ? 1 : 0);
 }
 
-// 是否已经和牌（精确判断，会枚举 4 面子 + 1 将 / 七对子 / 国士无双）。
-bool Hand::is_agari() const {
-    if (total() != 14) return false;
-    // 特殊形态：国士无双 / 七对子。
-    if (shanten_kokushi() == -1) return true;
-    if (shanten_chiitoitsu() == -1) return true;
-    // 一般形态：存在至少一种 4 面子 + 1 将 的完整分解。
-    return is_agari_regular_with_open(0);
-}
-
-// 副露感知的和牌判定。
-// open_melds==0 时回落到无副露版本；open_melds>0 时仅检查一般型（4-N 闭面子 + 1 将牌）。
+// 是否已经和牌（精确判断）：
+// - 闭手 14 张时枚举一般型 / 七对子 / 国士无双；
+// - 含 N 副露时仅一般型「(4-N) 闭面子 + 1 将牌」可能成立。
 bool Hand::is_agari(int open_melds) const {
-    if (open_melds <= 0) return is_agari();
-    if (open_melds > 4) return false;
-    // 副露 N 时，闭手必须正好是 14 - 3N 张才可能成立。
+    if (open_melds < 0 || open_melds > 4) return false;
     int expected_total = 14 - 3 * open_melds;
     if (total() != expected_total) return false;
+
+    if (open_melds == 0) {
+        if (shanten_kokushi() == -1) return true;
+        if (shanten_chiitoitsu() == -1) return true;
+    }
     return is_agari_regular_with_open(open_melds);
 }
+
+bool Hand::is_agari() const { return is_agari(0); }
 
 // 判断在给定副露数 open_melds 下，当前闭手是否能组成一般型 4 面子 + 1 将。
 bool Hand::is_agari_regular_with_open(int open_melds) const {
@@ -394,31 +390,20 @@ void Hand::find_decompositions(int pos, std::vector<WinGroup>& current,
     // (no skip branch, because for a winning hand every tile must be in a group)
 }
 
-// 将 14 张和牌分解成若干种「4 面子 + 1 将牌」的结构。
-std::vector<WinDecomposition> Hand::decompose() const {
-    if (total() != 14) return {};
-    std::copy(tiles_.begin(), tiles_.end(), work_.begin());
-    std::vector<WinGroup> current;
-    std::vector<WinDecomposition> results;
-    find_decompositions(0, current, false, results);
-    return results;
-}
-
-// 闭手 14-3N 张 + N 副露时的「(4-N) 面子 + 1 将牌」分解集合。
-// open_melds==0 时回落到 `decompose()`。
+// 将闭手分解为若干种「(4-N) 闭面子 + 1 将牌」的结构。
+// 闭手张数预算（14-3N）保证 find_decompositions 终止时面子数恰为 4-N。
 std::vector<WinDecomposition> Hand::decompose(int open_melds) const {
-    if (open_melds <= 0) return decompose();
-    if (open_melds > 4) return {};
+    if (open_melds < 0 || open_melds > 4) return {};
     int expected_total = 14 - 3 * open_melds;
     if (total() != expected_total) return {};
 
     std::copy(tiles_.begin(), tiles_.end(), work_.begin());
     std::vector<WinGroup> current;
     std::vector<WinDecomposition> results;
-    // 复用同一个递归：因为闭手张数恰好是「(4-N) 面子 + 1 将牌」所需，
-    // find_decompositions 必然在消耗光所有张时停止，自然给出 (4-N) 面子。
     find_decompositions(0, current, false, results);
     return results;
 }
+
+std::vector<WinDecomposition> Hand::decompose() const { return decompose(0); }
 
 } // namespace mahjong

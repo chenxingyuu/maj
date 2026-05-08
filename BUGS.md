@@ -1,39 +1,49 @@
 # BUGS.md — maj 麻将引擎已知问题清单
 
-> 本文件用于追踪代码评审中发现的问题，按严重程度分级。修复时请把对应条目移至「已修复」段并附 commit / PR 链接。
+> 本文件用于追踪代码评审中发现的问题，按严重程度分级。修复时请在条目标题前加 `~~`、附 commit/PR 链接。
 >
 > - **生成时间**：2026-05-08
 > - **评审范围**：working tree（含未提交修改）
-> - **验证方式**：`uv run pytest tests/ -q`（23/23 通过）+ `mahjong_tests`（66/66 通过）+ 端到端随机对局压测（暴露开放手和牌缺陷）
+> - **验证方式**：`uv run pytest tests/ -q`（26/26 通过）+ `mahjong_tests`（71/71 通过）+ 端到端随机对局压测
 
 ## 状态总览
 
-| 级别 | 数量 | 说明 |
-|---|---|---|
-| CRITICAL | 5 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
-| HIGH | 7 | 计分或规则违背日麻标准，影响正确性 |
-| MEDIUM | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
-| LOW | 6 | 风格、防御式编程、易混淆命名 |
+| 级别 | 总数 | 已修复 | 待修 | 说明 |
+|---|---|---|---|---|
+| CRITICAL | 5 | 2 (C-1, C-2) | 3 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
+| HIGH | 7 | ½ (H-5 部分) | 6½ | 计分或规则违背日麻标准，影响正确性 |
+| MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
+| LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
+
+### 已修复
+
+| ID | 标题 | Commit | 回归测试 |
+|---|---|---|---|
+| C-1 | 开放手永远无法和牌 | `a8f780a` | `tests/cpp/test_hand.cpp::IsAgariWithOpenMelds*`、`tests/python/test_open_hand_win.py::test_open_hand_can_win` |
+| C-2 | `Hand::is_tenpai` 不感知副露 | `a8f780a` | `tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue`、`tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai` |
+| H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
 
 ## CRITICAL
 
-### C-1. 开放手（吃/碰/杠后）永远无法和牌
+### ~~C-1. 开放手（吃/碰/杠后）永远无法和牌~~ — **已修复 (commit a8f780a)**
 
 - **位置**：`src/hand.cpp:245`、`src/game.cpp:1119-1149`
 - **现象**：`Hand::is_agari()` 第一行 `if (total() != 14) return false;`，但 `Player::hand` 只持有闭手张数。一名吃过一次的玩家闭手仅 10 张，加上听牌中那张也只有 11–12 张，永远 ≠ 14。`Game::can_tsumo` / `Game::can_ron` 都依赖 `is_agari()`，于是开放手永远不被允许和牌。
-- **实测**：seed=42 强制连续吃/碰跑 2000 步随机对局，开放手听牌出现次数 = 0，开放手和牌次数 = 0。
-- **修复方向**：`is_agari` 与 `find_best_yaku` 改用 `is_agari_regular_with_open(open_melds)`/`shanten_with_open_melds`，按"闭手张数 + 副露数"判定；`find_best_yaku` 中的 `decompose()` 同样要按副露数量调整目标 mentsu。
+- **实测（修复前）**：100 局随机对局开放手和牌 0 次（总和牌 1 次）；50 局开放手听牌 0 次。
+- **修复方案**：`Hand` 新增 `is_agari(int open_melds)` / `decompose(int open_melds)` 重载，按"闭手张数 14-3N + 副露 N"判定；`Game::can_tsumo` / `can_ron` / `end_round_win` / `find_best_yaku` 一律传入 `players_[i].melds.size()`。
+- **回归测试**：`tests/cpp/test_hand.cpp::IsAgariWithOpenMelds*` + `tests/python/test_open_hand_win.py::test_open_hand_can_win`。
 
-### C-2. `Hand::is_tenpai` 不感知副露
+### ~~C-2. `Hand::is_tenpai` 不感知副露~~ — **已修复 (commit a8f780a)**
 
 - **位置**：`src/hand.h:59`、`src/hand.cpp:303`
 - **现象**：`is_tenpai()` 调 `shanten() == 0`，而 `shanten()` 仅遍历闭手。带来三个连锁后果：
   1. `Player.is_tenpai()`（pybind 暴露）对开放手永远返回 false
   2. 荒牌流局的"听牌罚分"对开放手玩家始终按"不听"处理
   3. `is_furiten` 第一行就放行（见 H-5 / C-2 的依赖路径）
-- **修复方向**：`Hand` 新增能感知 `melds.size()` 的统一入口；外部调用从 `Player` / `Game` 一律改走带副露版本。
+- **修复方案**：`Hand` 新增 `is_tenpai(int open_melds)` / `waiting_tiles(int open_melds)` 重载；`Game::is_furiten`、`end_round_draw`（听牌罚分）、`bindings.cpp` 中 `Player.is_tenpai/waiting_tiles` 全部改走副露感知版本。
+- **回归测试**：`tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue` + `tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai`。
 
 ### C-3. `do_draw` 在引发流局后破坏 phase
 
@@ -135,13 +145,14 @@
 - **现象**：`generate_call_actions` 中如果有多个 Ron 候选，只挑离打牌者最近的那个（head-bump 取头跳），不支持"二家和了同时支付"。
 - **修复方向**：增加 `RuleConfig.enable_double_ron` 开关，并在 `end_round_win` 中支持多名 winner 同时结算。
 
-### H-5. 振听只实现了"自家舍牌振听"
+### H-5. 振听只实现了"自家舍牌振听"（开放手部分已修复 commit a8f780a）
 
 - **位置**：`src/game.cpp:1291-1331`
 - **现象**：缺两类标准振听：
-  - **同巡振听**：自家上一巡可荣牌但 Pass，到下次摸牌前都振听
-  - **立直振听**：立直后任何一次未荣和即永久振听到本局结束
-- **修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
+  - **同巡振听**：自家上一巡可荣牌但 Pass，到下次摸牌前都振听 — **未修复**
+  - **立直振听**：立直后任何一次未荣和即永久振听到本局结束 — **未修复**
+  - 开放手玩家由于 `is_tenpai` 不感知副露而被 `is_furiten` 直接放行（type-1 退化为永远不振听）— **已修复**：随 C-2 改用 `is_tenpai(open_melds)` / `waiting_tiles(open_melds)`。
+- **剩余修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
 
 ### H-6. 平和符数没有特判
 
