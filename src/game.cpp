@@ -165,6 +165,8 @@ void Game::do_draw(int player) {
     }
     // 添加牌到玩家手牌。
     players_[player].add_tile(tid);
+    // 同巡振聴在「自家下一次自摸」后解除（本引擎里即本次 wall::draw 完成时）。
+    players_[player].furiten_same_turn = false;
     // 设置当前玩家。
     current_player_ = player;
     turn_count_ += 1;
@@ -1088,6 +1090,21 @@ StepResult Game::handle_riichi(const Action& action) {
 }
 
 StepResult Game::handle_pass() {
+    // 对河见送：若本可荣和（且当时未处于振听）却选择 Pass，则触发同巡振聴 /
+    // 立直振聴（立直后见送则本局荣和永久关闭，仅可自摸）。
+    if (phase_ == Phase::AFTER_DISCARD && last_discard_ >= 0) {
+        const int passer = current_player_;
+        const int dt = tile_type(last_discard_);
+        if (can_ron(passer, dt) && !is_furiten(passer)) {
+            auto& pp = players_[passer];
+            if (pp.riichi) {
+                pp.furiten_riichi_ron = true;
+            } else {
+                pp.furiten_same_turn = true;
+            }
+        }
+    }
+
     // 检查是否有其他玩家可以继续行动。
     int next_player = (last_discard_player_ + 1) % 4;
     // 若岭上没有牌，则流局。
@@ -1285,6 +1302,10 @@ bool Game::is_furiten(int player) const {
     // 副露感知的听牌判定：开放手玩家也需要走振听检查。
     if (!p.hand.is_tenpai(open_melds)) {
         return false;
+    }
+
+    if (p.furiten_same_turn || p.furiten_riichi_ron) {
+        return true;
     }
 
     // 获取玩家当前真实的和牌种集合（带副露感知）。

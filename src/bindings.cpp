@@ -98,6 +98,8 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .def_readonly("seat_wind", &Player::seat_wind)
         .def_readonly("riichi", &Player::riichi)
         .def_readonly("double_riichi", &Player::double_riichi)
+        .def_readonly("furiten_same_turn", &Player::furiten_same_turn)
+        .def_readonly("furiten_riichi_ron", &Player::furiten_riichi_ron)
         .def_readonly("melds", &Player::melds)
         .def_readonly("discards", &Player::discards)
         .def("is_menzen", &Player::is_menzen)
@@ -215,6 +217,7 @@ tiles: List[int] / numpy.ndarray[int]
             return doras;
         })
         .def("ron_waiting_tiles", &Game::ron_waiting_tiles)
+        .def("is_furiten", &Game::is_furiten)
         .def("is_red_dora", &Game::is_red_dora)
         .def("round_start_count", &Game::round_start_count);
 

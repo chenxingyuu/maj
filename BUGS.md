@@ -11,7 +11,7 @@
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
 | CRITICAL | 5 | **5** (C-1 ～ C-5) | **0** | 引擎在真实对局中无法正确进行/收敛——已全部修复 |
-| HIGH | 7 | 4½ (H-1, H-2, H-3, H-6, H-5 部分) | 2½ | 计分或规则违背日麻标准，影响正确性 |
+| HIGH | 7 | **5** (H-1 ～ H-3, H-5, H-6) | **2** | H-4、H-7 仍待修 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
 
@@ -28,7 +28,7 @@
 | H-2 | yaku.h 中 RuleConfig 重载只有声明 | `86e22d4` | 编译保护（删除悬空声明） |
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-6 | 平和符数没有特判 | `86e22d4` | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
-| H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
+| H-5 | 振听：同巡 + 立直 + 自家河 + 开放手（C-2） | _本次 commit_ | `tests/cpp/test_game.cpp::SameTurnFuritenAfterPass`、`RiichiFuritenPersistsAfterOwnDraw`；`tests/python/test_furiten_same_turn_riichi.py` |
 
 ---
 
@@ -150,14 +150,18 @@
 - **现象**：`generate_call_actions` 中如果有多个 Ron 候选，只挑离打牌者最近的那个（head-bump 取头跳），不支持"二家和了同时支付"。
 - **修复方向**：增加 `RuleConfig.enable_double_ron` 开关，并在 `end_round_win` 中支持多名 winner 同时结算。
 
-### H-5. 振听只实现了"自家舍牌振听"（开放手部分已修复 commit a8f780a）
+### ~~H-5. 振听只实现了"自家舍牌振听"~~ — **已修复（同巡 + 立直 + 自家河 + 开放手）**
 
-- **位置**：`src/game.cpp:1291-1331`
-- **现象**：缺两类标准振听：
-  - **同巡振听**：自家上一巡可荣牌但 Pass，到下次摸牌前都振听 — **未修复**
-  - **立直振听**：立直后任何一次未荣和即永久振听到本局结束 — **未修复**
-  - 开放手玩家由于 `is_tenpai` 不感知副露而被 `is_furiten` 直接放行（type-1 退化为永远不振听）— **已修复**：随 C-2 改用 `is_tenpai(open_melds)` / `waiting_tiles(open_melds)`。
-- **剩余修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
+- **位置**：`src/player.h`（`furiten_same_turn` / `furiten_riichi_ron`）、`src/game.cpp`（`handle_pass`、`do_draw`、`is_furiten`）、`src/player.cpp`（`reset_for_round`）
+- **历史现象**：
+  - 开放手：`is_tenpai` 不感知副露导致不振听 — **已随 C-2 修复**。
+  - **同巡振聴**：可荣和且未处于振听时却 Pass，至下次自摸前仍应不可荣和 — **此前未实现**。
+  - **立直振聴**：立直后对河见送，本局内不可荣和（仅可自摸）— **此前未实现**。
+- **修复方案**：
+  - `Player::furiten_same_turn`：在 `handle_pass` 中当 `phase==AFTER_DISCARD` 且 `can_ron && !is_furiten`（即荣和曾出现在合法动作中）且未立直时置位；在 `do_draw` 为该家摸入山牌后置 `false`。
+  - `Player::furiten_riichi_ron`：同上但 `riichi==true` 时置位；**仅**在 `reset_for_round` 清除（本局持续）。
+  - `is_furiten`：在自家河振听检查之前，若上述任一为真则直接振听。
+- **回归测试**：`tests/cpp/test_game.cpp`（同巡：见送后振听 → P2 再摸牌后解除；立直：见送后摸牌仍荣和不可）；`tests/python/test_furiten_same_turn_riichi.py`（脚本化牌山 + 见送断言）。
 
 ### ~~H-6. 平和符数没有特判~~ — **已修复 (commit 86e22d4)**
 

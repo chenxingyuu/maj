@@ -31,7 +31,12 @@ struct Player {
     bool double_riichi = false;  // 是否双立直
     bool ippatsu = false;  // 是否一发
     // 宣言立直时的打牌索引，用于一发/里宝等判定。
-    int riichi_discard_index = -1; 
+    int riichi_discard_index = -1;
+
+    // 同巡振聴：本巡对河见送（可荣和但选择 Pass）后，直到下次自摸前不可荣和。
+    bool furiten_same_turn = false;
+    // 立直振聴：立直后对河见送后，本局内不可荣和（仅可自摸和了）。
+    bool furiten_riichi_ron = false;
 
     // 是否门前清（没有任何明副露）。
     bool is_menzen() const;

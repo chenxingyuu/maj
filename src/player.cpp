@@ -48,6 +48,8 @@ void Player::reset_for_round() {
     ippatsu = false;
     riichi_discard_index = -1;
     drawn_tile_ = -1;
+    furiten_same_turn = false;
+    furiten_riichi_ron = false;
 }
 
 } // namespace mahjong
