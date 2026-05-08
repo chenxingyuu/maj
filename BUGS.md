@@ -10,7 +10,7 @@
 
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
-| CRITICAL | 5 | 2 (C-1, C-2) | 3 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
+| CRITICAL | 5 | 4 (C-1, C-2, C-3, C-4) | 1 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
 | HIGH | 7 | ½ (H-5 部分) | 6½ | 计分或规则违背日麻标准，影响正确性 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
@@ -21,6 +21,8 @@
 |---|---|---|---|
 | C-1 | 开放手永远无法和牌 | `a8f780a` | `tests/cpp/test_hand.cpp::IsAgariWithOpenMelds*`、`tests/python/test_open_hand_win.py::test_open_hand_can_win` |
 | C-2 | `Hand::is_tenpai` 不感知副露 | `a8f780a` | `tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue`、`tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai` |
+| C-3 | `do_draw` 在引发流局后破坏 phase | _下一次 commit_ | `tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step` |
+| C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | _下一次 commit_ | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -45,7 +47,7 @@
 - **修复方案**：`Hand` 新增 `is_tenpai(int open_melds)` / `waiting_tiles(int open_melds)` 重载；`Game::is_furiten`、`end_round_draw`（听牌罚分）、`bindings.cpp` 中 `Player.is_tenpai/waiting_tiles` 全部改走副露感知版本。
 - **回归测试**：`tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue` + `tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai`。
 
-### C-3. `do_draw` 在引发流局后破坏 phase
+### ~~C-3. `do_draw` 在引发流局后破坏 phase~~ — **已修复 (commit ce864c5+)**
 
 - **位置**：`src/game.cpp:154-173`
 - **现象**：
@@ -59,9 +61,10 @@
   ```
 
   `end_round_draw` 内部已经 `advance_round + start_round → do_draw(dealer)`，把 `phase_` 设回 `AFTER_DRAW`。这一行又强行改回 `ROUND_START`，导致下一局开始时 `legal_actions_` 已就绪但 `phase()` 返回 `ROUND_START`，外部读到不一致状态。
-- **修复方向**：约定 `end_round_*` 唯一负责设置 phase；调用方不要再覆写。
+- **修复方案**：删去 `do_draw` 内对 `phase_` 的 post-end_round_draw 覆写，统一由 `end_round_*` 负责 phase。当前所有 `do_draw` 调用方都已 pre-check `wall_.is_empty()`，所以这是潜在 latent bug，但 invariant 测试现在能保护。
+- **回归测试**：`tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step`。
 
-### C-4. `start_round` 双重调用导致重新洗牌
+### ~~C-4. `start_round` 双重调用导致重新洗牌~~ — **已修复 (commit ce864c5+)**
 
 - **位置**：`src/game.cpp:473-491`
 - **现象**：
@@ -82,10 +85,9 @@
   }
   ```
 
-  二次 `start_round()` 会再次 `Wall().shuffle()` 并重新发牌，**额外消费一次 RNG**。后果：
-  - 同一 seed 下，引擎跨局的轨迹不可复现
-  - 第一次发的 13 张牌被丢弃，RL 训练样本含错位状态
-- **修复方向**：删除多余的 `start_round()`；统一由 `end_round_*` 负责。
+  二次 `start_round()` 会再次 `Wall().shuffle()` 并重新发牌，**额外消费一次 RNG**。
+- **实测（修复前）**：随机 seed=0 跑到 step=91 即触发，单次「局结束」对应 2 次 `start_round`。
+- **修复方案**：直接删去多余的 `start_round()`；统一由 `end_round_*` 负责。新增 `Game::round_start_count()` 探针 + `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` 作为回归。
 
 ### C-5. `Wall::set_tiles` 实质未做合法性校验
 

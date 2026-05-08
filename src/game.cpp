@@ -155,13 +155,12 @@ void Game::deal_tiles() {
 
 // 摸牌。
 void Game::do_draw(int player) {
-    // 获取牌山。
     int tid = wall_.draw();
-    // 若牌山为空，则流局。
+    // 若牌山为空，则按荒牌流局收尾。
+    // `end_round_draw` 自身负责设置 phase（GAME_OVER 或开启新一局后 AFTER_DRAW），
+    // 这里不要再覆盖（C-3）。
     if (tid < 0) {
-        // Wall exhausted - exhaustive draw
-        auto result = end_round_draw(DrawReason::Exhaustive);
-        phase_ = result.game_over ? Phase::GAME_OVER : Phase::ROUND_START;
+        end_round_draw(DrawReason::Exhaustive);
         return;
     }
     // 添加牌到玩家手牌。
@@ -472,24 +471,15 @@ void Game::generate_call_actions(int discarding_player, int discard_tile) {
     // 设置合法动作。
     legal_actions_ = filtered;
 
-    // 若合法动作只有一个，且动作类型为过，则跳过吃碰杠阶段。
+    // 若合法动作只有一个 Pass，则跳过吃碰杠阶段，直接推进。
     if (legal_actions_.size() == 1 && legal_actions_[0].type == ActionType::Pass) {
-        // 获取下一个玩家。
         int next = (discarding_player + 1) % 4;
         if (wall_.is_empty()) {
-            // 流局。
-            auto result = end_round_draw(DrawReason::Exhaustive);
-            // 若流局结束，则设置阶段为整个对局结束。
-            if (result.game_over) {
-                phase_ = Phase::GAME_OVER;
-            // 若流局未结束，则重新开始一局。
-            } else {
-                start_round();
-                // 返回。
-            }
+            // 荒牌流局。`end_round_draw` 内部会负责开启新一局 / 设置 GAME_OVER，
+            // 这里不要再额外 start_round（C-4），否则同一次"局结束"会触发两次 start_round。
+            end_round_draw(DrawReason::Exhaustive);
             return;
         }
-        // 摸牌。
         do_draw(next);
     }
 }
