@@ -374,6 +374,78 @@ TEST(HandTest, WaitingTilesKokushiSingle) {
     EXPECT_EQ(waits[0], kYaochuuTypes[1]);
 }
 
+// ---------- C-1 / C-2 回归：开放手（含副露）的 is_agari / is_tenpai / waiting_tiles ----------
+
+// 闭手 11 张恰好构成 3 面子 + 1 将牌，配合 1 副露视为完整和牌。
+// 例：closed = 234m 456m 789m 11p（3+3+3+2=11）+ 1 副露(123p) → 4 面子 + 1 将牌。
+TEST(HandTest, IsAgariWithOpenMeldsTrue) {
+    Hand h;
+    // 234m
+    h.add(1); h.add(2); h.add(3);
+    // 456m
+    h.add(3); h.add(4); h.add(5);
+    // 789m
+    h.add(6); h.add(7); h.add(8);
+    // 11p 将牌
+    h.add(9); h.add(9);
+    EXPECT_EQ(h.total(), 11);
+    // 配合 1 组副露应当判定为和牌。
+    EXPECT_TRUE(h.is_agari(/*open_melds=*/1));
+    // 没有副露时 11 张当然不是和牌。
+    EXPECT_FALSE(h.is_agari(/*open_melds=*/0));
+}
+
+// 闭手 8 张构成 2 面子 + 1 将牌，配合 2 副露视为完整和牌。
+TEST(HandTest, IsAgariWithOpenMeldsTwoMelds) {
+    Hand h;
+    // 234m
+    h.add(1); h.add(2); h.add(3);
+    // 456m
+    h.add(3); h.add(4); h.add(5);
+    // 11p 将牌
+    h.add(9); h.add(9);
+    EXPECT_EQ(h.total(), 8);
+    EXPECT_TRUE(h.is_agari(/*open_melds=*/2));
+}
+
+// 闭手 11 张但形状残缺，即使副露=1 也不应判定为和牌。
+TEST(HandTest, IsAgariWithOpenMeldsFalseWhenIncomplete) {
+    Hand h;
+    // 234m 456m 789m + 1p 2p（缺将牌，仅是塔子）
+    h.add(1); h.add(2); h.add(3);
+    h.add(3); h.add(4); h.add(5);
+    h.add(6); h.add(7); h.add(8);
+    h.add(9); h.add(10);
+    EXPECT_EQ(h.total(), 11);
+    EXPECT_FALSE(h.is_agari(/*open_melds=*/1));
+}
+
+// 副露 1 组时，闭手 10 张听 1 张，is_tenpai(open_melds) 应返回 true。
+TEST(HandTest, IsTenpaiWithOpenMeldsTrue) {
+    Hand h;
+    // 闭手：234m 456m 789m + 1p（缺将牌的单骑听）
+    h.add(1); h.add(2); h.add(3);
+    h.add(3); h.add(4); h.add(5);
+    h.add(6); h.add(7); h.add(8);
+    h.add(9);
+    EXPECT_EQ(h.total(), 10);
+    EXPECT_TRUE(h.is_tenpai(/*open_melds=*/1));
+    // 默认无副露的 is_tenpai 不应该判 true（10 张闭手非合法听牌张数）。
+    EXPECT_FALSE(h.is_tenpai());
+}
+
+// 副露 1 组时的等待牌：闭手 10 张听单 1p。
+TEST(HandTest, WaitingTilesWithOpenMeldsTanki) {
+    Hand h;
+    h.add(1); h.add(2); h.add(3);
+    h.add(3); h.add(4); h.add(5);
+    h.add(6); h.add(7); h.add(8);
+    h.add(9);  // 单 1p
+    auto waits = h.waiting_tiles(/*open_melds=*/1);
+    EXPECT_EQ(waits.size(), 1u);
+    EXPECT_EQ(waits[0], 9);
+}
+
 // 七对子听一张：6 组对子 + 1 张单牌，单牌对应的种类为唯一听牌。
 TEST(HandTest, WaitingTilesChiitoitsuSingle) {
     Hand h;

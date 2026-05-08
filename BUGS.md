@@ -1,0 +1,328 @@
+# BUGS.md — maj 麻将引擎已知问题清单
+
+> 本文件用于追踪代码评审中发现的问题，按严重程度分级。修复时请把对应条目移至「已修复」段并附 commit / PR 链接。
+>
+> - **生成时间**：2026-05-08
+> - **评审范围**：working tree（含未提交修改）
+> - **验证方式**：`uv run pytest tests/ -q`（23/23 通过）+ `mahjong_tests`（66/66 通过）+ 端到端随机对局压测（暴露开放手和牌缺陷）
+
+## 状态总览
+
+| 级别 | 数量 | 说明 |
+|---|---|---|
+| CRITICAL | 5 | 引擎在真实对局中无法正确进行/收敛，必须立即修复 |
+| HIGH | 7 | 计分或规则违背日麻标准，影响正确性 |
+| MEDIUM | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
+| LOW | 6 | 风格、防御式编程、易混淆命名 |
+
+---
+
+## CRITICAL
+
+### C-1. 开放手（吃/碰/杠后）永远无法和牌
+
+- **位置**：`src/hand.cpp:245`、`src/game.cpp:1119-1149`
+- **现象**：`Hand::is_agari()` 第一行 `if (total() != 14) return false;`，但 `Player::hand` 只持有闭手张数。一名吃过一次的玩家闭手仅 10 张，加上听牌中那张也只有 11–12 张，永远 ≠ 14。`Game::can_tsumo` / `Game::can_ron` 都依赖 `is_agari()`，于是开放手永远不被允许和牌。
+- **实测**：seed=42 强制连续吃/碰跑 2000 步随机对局，开放手听牌出现次数 = 0，开放手和牌次数 = 0。
+- **修复方向**：`is_agari` 与 `find_best_yaku` 改用 `is_agari_regular_with_open(open_melds)`/`shanten_with_open_melds`，按"闭手张数 + 副露数"判定；`find_best_yaku` 中的 `decompose()` 同样要按副露数量调整目标 mentsu。
+
+### C-2. `Hand::is_tenpai` 不感知副露
+
+- **位置**：`src/hand.h:59`、`src/hand.cpp:303`
+- **现象**：`is_tenpai()` 调 `shanten() == 0`，而 `shanten()` 仅遍历闭手。带来三个连锁后果：
+  1. `Player.is_tenpai()`（pybind 暴露）对开放手永远返回 false
+  2. 荒牌流局的"听牌罚分"对开放手玩家始终按"不听"处理
+  3. `is_furiten` 第一行就放行（见 H-5 / C-2 的依赖路径）
+- **修复方向**：`Hand` 新增能感知 `melds.size()` 的统一入口；外部调用从 `Player` / `Game` 一律改走带副露版本。
+
+### C-3. `do_draw` 在引发流局后破坏 phase
+
+- **位置**：`src/game.cpp:154-173`
+- **现象**：
+
+  ```cpp
+  if (tid < 0) {
+      auto result = end_round_draw(DrawReason::Exhaustive);
+      phase_ = result.game_over ? Phase::GAME_OVER : Phase::ROUND_START;  // 错误
+      return;
+  }
+  ```
+
+  `end_round_draw` 内部已经 `advance_round + start_round → do_draw(dealer)`，把 `phase_` 设回 `AFTER_DRAW`。这一行又强行改回 `ROUND_START`，导致下一局开始时 `legal_actions_` 已就绪但 `phase()` 返回 `ROUND_START`，外部读到不一致状态。
+- **修复方向**：约定 `end_round_*` 唯一负责设置 phase；调用方不要再覆写。
+
+### C-4. `start_round` 双重调用导致重新洗牌
+
+- **位置**：`src/game.cpp:473-491`
+- **现象**：
+
+  ```cpp
+  if (legal_actions_.size() == 1 && legal_actions_[0].type == ActionType::Pass) {
+      int next = (discarding_player + 1) % 4;
+      if (wall_.is_empty()) {
+          auto result = end_round_draw(DrawReason::Exhaustive);
+          if (result.game_over) {
+              phase_ = Phase::GAME_OVER;
+          } else {
+              start_round();        // <-- end_round_draw 已经调过 start_round
+          }
+          return;
+      }
+      do_draw(next);
+  }
+  ```
+
+  二次 `start_round()` 会再次 `Wall().shuffle()` 并重新发牌，**额外消费一次 RNG**。后果：
+  - 同一 seed 下，引擎跨局的轨迹不可复现
+  - 第一次发的 13 张牌被丢弃，RL 训练样本含错位状态
+- **修复方向**：删除多余的 `start_round()`；统一由 `end_round_*` 负责。
+
+### C-5. `Wall::set_tiles` 实质未做合法性校验
+
+- **位置**：`src/wall.cpp:14-30`
+- **现象**：注释承诺校验 `[0, 136)` 排列，实际只 `std::sort` 了一份拷贝就拷回 `tiles_`，**没有与 `iota(0..135)` 比较**。`mahjong/env.py` 又写明"Let C++ side validate permutation and throw if invalid"，双方都假设对方履行。
+- **风险**：用户传入有重复或越界的 `tiles`，会得到非法牌山（重复牌、缺牌），后续依赖"4 张同种"上限的所有逻辑（吃/碰/杠/向听）都会内部状态损坏。
+- **修复方向**：
+
+  ```cpp
+  for (int i = 0; i < kNumTiles; i++) {
+      if (sorted[i] != i) throw std::invalid_argument("Wall::set_tiles expects permutation of 0..135");
+  }
+  ```
+
+---
+
+## HIGH
+
+### H-1. `is_haitei` 与 `is_houtei` 同条件设置
+
+- **位置**：`src/game.cpp:1366-1376`
+- **现象**：
+
+  ```cpp
+  ctx.is_haitei = wall_.is_empty() || wall_.remaining() == 0;
+  ctx.is_houtei = ctx.is_haitei;
+  ```
+
+  海底摸月 = 自摸最后一张；河底捞鱼 = 荣和最后一张打出。当前在最后一巡的任意和牌都会**同时获得海底 + 河底两个役**（多 1 番）。
+- **修复方向**：分别按 `win_type == Tsumo` / `Ron` 设。
+
+### H-2. yaku 的 RuleConfig 重载只有声明、没有实现
+
+- **位置**：`src/yaku.h:107-129`
+- **现象**：声明了 `evaluate_yaku/_chiitoitsu_/_kokushi_/find_best_yaku` 的 `const RuleConfig&` 重载，但 `yaku.cpp` 通篇只实现了不带 config 的版本。任何外部调用带 config 的版本都会 link error；目前没人调用，所以掩盖了。
+- **后果**：`RuleConfig.allow_double_yakuman` / `allow_multiple_yakuman` 等开关**对役种判定不生效**，只在 `score.cpp` 二次系数里改了。
+- **修复方向**：要么补全实现，要么删掉头文件中的多余声明并把 config 真正贯穿到 evaluation。
+
+### H-3. `end_round_win` 重复赋值，疑似合并残留
+
+- **位置**：`src/game.cpp:1469-1473`
+- **现象**：
+
+  ```cpp
+  sr.round_result.score_changes[winner] = score.total_points;
+  // 设置放铳玩家应得的点数。
+  sr.round_result.score_changes[winner] = score.total_points;   // 第二次写 winner，注释却说 loser
+  sr.round_result.score_changes[loser] = -score.total_points;
+  ```
+
+  功能上恰好不出错，但属于明显的合并冲突或 AI 改写残留。
+- **修复方向**：删掉重复行。
+
+### H-4. 双家荣和（Double Ron）未支持
+
+- **位置**：`src/game.cpp:415-432`
+- **现象**：`generate_call_actions` 中如果有多个 Ron 候选，只挑离打牌者最近的那个（head-bump 取头跳），不支持"二家和了同时支付"。
+- **修复方向**：增加 `RuleConfig.enable_double_ron` 开关，并在 `end_round_win` 中支持多名 winner 同时结算。
+
+### H-5. 振听只实现了"自家舍牌振听"
+
+- **位置**：`src/game.cpp:1291-1331`
+- **现象**：缺两类标准振听：
+  - **同巡振听**：自家上一巡可荣牌但 Pass，到下次摸牌前都振听
+  - **立直振听**：立直后任何一次未荣和即永久振听到本局结束
+- **修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
+
+### H-6. 平和符数没有特判
+
+- **位置**：`src/score.cpp:24-79`
+- **现象**：注释承诺了 "pinfu tsumo = 20fu, pinfu ron = 30fu"，实现没做。平和自摸（门清+全顺+两面+将牌非役牌）：底符 20 + 自摸 +2 = 22 → 进位到 30。**正确应为 20 符**。
+- **修复方向**：在 `calculate_score` 判定平和后强制 `fu = (tsumo ? 20 : 30)`。
+
+### H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄
+
+- **位置**：`src/bindings.cpp:314`
+- **现象**：`is_dealer = (seat_wind == 0)`。设计上 `seat_wind` 相对庄家（0 = 自家庄）是对的，但用户传入的 `seat_wind` 字段语义在文档中没明确，"自风=东"既可能表达"我是东家"也可能表达"我自风是东风"。
+- **修复方向**：函数签名增加显式 `is_dealer` 入参；保留 `seat_wind` 仅用于役牌判定。
+
+---
+
+## MEDIUM
+
+### M-1. RL 奖励归错玩家
+
+- **位置**：`mahjong/env.py:169-189`
+- **现象**：`round_over` 之后用 `current_player()` 取奖励：
+
+  ```python
+  if result.round_over:
+      cp = self._game.current_player()
+      reward = float(changes[cp]) / 1000.0
+  ```
+
+  但 `end_round_*` 已经 `advance_round + start_round`，`current_player_` 已推进到下一局庄家。reward 被记到**新一局庄家**头上而不是本步执行动作的玩家。`game_over` 分支同问题。
+- **后果**：RL 训练目标完全失真。
+- **修复方向**：用 `result.round_result.winner / loser`（或保存动作执行前的 current_player）来归奖励。
+
+### M-2. CI 中两个 workflow 共用同一脚本但语义将冲突
+
+- **位置**：`scripts/validate-repo.sh`（未提交修改）、`.github/workflows/harness-quality-gates.yml`、`.github/workflows/validate-repo.yml`（未提交）
+- **现象**：未提交版本把 `validate-repo.sh` 从"harness 文件清单校验"改成"docs-sync 门"。但已提交的 `harness-quality-gates.yml` 仍调用同一个脚本期望它做 harness 校验。提交修改后两条 workflow 跑同一脚本但语义不同，且新版会因任何无文档变更的 PR 而 FAIL，破坏 harness-quality-gates。
+- **修复方向**：拆成 `scripts/harness-surface-check.sh` 与 `scripts/docs-sync-gate.sh`；两条 workflow 各自调用自己的脚本。
+
+### M-3. `validate-repo.sh` 隐式依赖 `rg`
+
+- **位置**：`scripts/validate-repo.sh`
+- **现象**：用 `rg` 搜 `[docs-skip:...]` 以及过滤路径。GitHub Ubuntu runner 默认没装 ripgrep，CI 会因 `rg: command not found` 报错。本地装了 ECC 的人不会发现。
+- **修复方向**：改用 `grep -E`，或在 workflow 加 `sudo apt-get install -y ripgrep`。
+
+### M-4. 动作 ID 偏移与注释不一致
+
+- **位置**：`mahjong/env.py:12-31`
+- **现象**：文件顶端注释 "122-155: 立直 + 打出牌种 0-33"，下方常量 `RIICHI_OFFSET=123` 范围实际为 123–156；PON 区间 55–88（34 个）但注释写"21 种"。
+- **修复方向**：以常量为准重写注释；或把 RIICHI 起点改成 122 并相应让出 1 个槽位。
+
+### M-5. `score.cpp::calculate_score` 传 `Hand()` 占位
+
+- **位置**：`src/score.cpp:156-158`
+- **现象**：
+
+  ```cpp
+  sr.fu = calculate_fu(yaku_result.eval.yakus.empty() ? Hand() : Hand(), // placeholder
+                       yaku_result.decomposition, ctx, yaku_result.wait_type);
+  ```
+
+  `calculate_fu` 内部根本不读 hand 参数，三元两边都是 `Hand()`。死参数 + 死分支。
+- **修复方向**：删除 `calculate_fu` 的 `Hand` 形参；调用处一并清理。
+
+### M-6. CLAUDE.md 的构建命令与现实不符
+
+- **位置**：`CLAUDE.md:7-10`
+- **现象**：写"`uv run python setup.py build_ext --inplace`"，但仓库无 `setup.py`，构建实际是 scikit-build-core + `make build`（产出 `build/src/mahjong_cpp*.so` 复制到根目录）。
+- **修复方向**：更新文档为：
+
+  ```bash
+  make build              # CMake + 复制 .so 到仓库根
+  uv pip install -e .     # scikit-build-core 安装
+  ```
+
+### M-7. `tile.h` 三元牌符号与注释不一致
+
+- **位置**：`src/tile.h:32-34`
+- **现象**：
+
+  ```cpp
+  constexpr int kHaku = 31;  // 發
+  constexpr int kHatsu = 32; // 白
+  constexpr int kChun = 33;  // 中
+  ```
+
+  变量名 `Haku`（白）= 31，注释却写"發"；`Hatsu`（發）= 32，注释却写"白"。
+- **判别**：从 `dora_from_indicator` 的 31→32→33→31 旋转和 `is_green_tile(t == kHatsu)` 反推，**值是对的，注释是错的**。
+- **修复方向**：把注释改回 `kHaku=31 // 白`、`kHatsu=32 // 發`。
+
+### M-8. `dist/` 不在 .gitignore；`.so` 长期留在仓库根
+
+- **位置**：`.gitignore`、`Makefile:25`
+- **现象**：`Makefile` build 后 `cp build/src/mahjong_cpp*.so .`，根目录长期持有 ABI 版本绑定的 `.so`（995 KB）。换 Python 版本（如 3.13）会与已有 `build_py313/` 不一致。`dist/` 目录也未被 ignore。
+- **修复方向**：`.gitignore` 增加 `dist/`；考虑改让 `make build` 不复制 `.so`，由 `pip install -e .` 负责。
+
+### M-9. 大量"为说而说"的中文注释，违反项目自身规则
+
+- **位置**：`src/game.cpp`、`src/yaku.cpp` 等
+- **现象**：CLAUDE.md 明确写"Do NOT add comments that just narrate what the code does"，但实际几乎每行都是 narrate-style 注释，例如：
+
+  ```cpp
+  int idx = 1;
+  // 遍历碰动作的目标牌种。
+  int count = 0;
+  ```
+
+  ```cpp
+  // 移除手牌。
+  p.remove_tile(tid);
+  // 添加舍牌。
+  p.discards.push_back(tid);
+  ```
+
+  稀释信号、增加 diff 噪声、且遮盖了真正需要解释的部分（H 类多数 bug 没有任何说明）。
+- **修复方向**：系统性清扫，留下"why / 约束 / 性能权衡 / 规则差异"的注释，删除"重复 what"的注释。
+
+### M-10. `ron_waiting_tiles` 在循环里重复调 `is_furiten`
+
+- **位置**：`src/game.cpp:1338-1346`
+- **现象**：
+
+  ```cpp
+  for (int t = 0; t < kNumTileTypes; ++t) {
+      if (can_ron(player, t) && !is_furiten(player)) {  // is_furiten 不依赖 t
+          waits.push_back(t);
+      }
+  }
+  ```
+
+  `is_furiten` 是 O(discards) 的，每张候选牌都重算一次。
+- **修复方向**：提到循环外，或加 memoization。
+
+---
+
+## LOW
+
+### L-1. `Hand::add/remove` 不做边界检查
+- **位置**：`src/hand.cpp:12-13`
+- **风险**：外部传错 `tile_type` 会越界写。
+- **建议**：`assert(0 <= t && t < kNumTileTypes)` 或 `if` 守卫。
+
+### L-2. `round_wind_` 与 `round_number_` 同时维护，存在漂移风险
+- **位置**：`src/game.h:135-136`、`src/game.cpp:1579-1595`
+- **建议**：让 `round_wind()` 直接 `return round_number_ / 4`，删掉成员。
+
+### L-3. 天和判定使用 `turn_count_ <= 1`
+- **位置**：`src/game.cpp:1372`
+- **现象**：理论上应为 `== 1`（dealer 首摸后才有效）。`<=` 会让"未发牌就 tsumo"也算天和（不会发生，但语义松）。
+- **建议**：改成 `== 1`。
+
+### L-4. 两个 `is_red_dora` 语义重叠
+- **位置**：`src/tile.h:83-86`（按 `tile_index == 0`）、`src/game.cpp:79-88`（按 `RuleConfig.num_red_*`）
+- **建议**：文档说明两者关系；建议只保留 `Game::is_red_dora` 作为对外接口，`tile.h` 的版本改为 `is_default_red_dora` 或私有。
+
+### L-5. `Action::Nuki` 在 `step()` switch 中 default 静默 break
+- **位置**：`src/game.cpp:543-544`
+- **现象**：调试时拿不到提示。
+- **建议**：加 `assert(false && "Nuki not supported")` 或日志。
+
+### L-6. `tests/python/test_env.py` 第 7 行 hardcode 绝对路径
+- **位置**：`tests/python/test_env.py:7`
+- **现象**：`sys.path.insert(0, "/Users/chenxingyu/work/chenxingyu/maj")`，CI 上路径不存在。
+- **建议**：删除该行；依赖 `uv pip install -e .` 已注册的入口。
+
+---
+
+## 建议的修复顺序
+
+1. **C-1 + C-2 + H-5** 一次性修复 `is_agari` / `is_tenpai` / `is_furiten` 的副露感知；同时新增"开放手吃 + 和牌"和"开放手振听"的端到端 jsonl 测试。
+2. **C-3 + C-4** 重构 `do_draw` 与 `generate_call_actions` 在引发流局后的状态约定，确保 `end_round_*` 唯一负责 `advance_round + start_round + phase_`。
+3. **C-5** 给 `Wall::set_tiles` 加真正的排列校验。
+4. **H-1 + H-2 + H-6** 修正 haitei/houtei、补全 RuleConfig 重载实现、加平和符数特判。
+5. **M-1** 修正 RL 奖励归属玩家。
+6. **M-2 + M-3** 拆分 docs-sync 与 harness gate，不要让 CI 共用同一脚本。
+7. **M-9** 系统性清理无用注释，恢复信噪比。
+8. **L 类** 搭车清扫。
+
+---
+
+## 已修复
+
+> 修复后请把对应条目从上面剪切到这里，附 commit hash 与修复说明。
+
+（暂无）
