@@ -11,7 +11,7 @@
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
 | CRITICAL | 5 | **5** (C-1 ～ C-5) | **0** | 引擎在真实对局中无法正确进行/收敛——已全部修复 |
-| HIGH | 7 | 2½ (H-1, H-3, H-5 部分) | 4½ | 计分或规则违背日麻标准，影响正确性 |
+| HIGH | 7 | 4½ (H-1, H-2, H-3, H-6, H-5 部分) | 2½ | 计分或规则违背日麻标准，影响正确性 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
 
@@ -25,7 +25,9 @@
 | C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | `2a581a6` | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
 | C-5 | `Wall::set_tiles` 不校验排列合法性 | `6ccb459` | `tests/python/test_wall_validation.py`（7 用例） |
 | H-1 | 海底/河底同条件，错置一番 | `0a38b7b` | `tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive` |
+| H-2 | yaku.h 中 RuleConfig 重载只有声明 | _本次 commit_ | 编译保护（删除悬空声明） |
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
+| H-6 | 平和符数没有特判 | _本次 commit_ | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -119,12 +121,12 @@
   - `yaku.cpp` 在加役前再做一次 win_type 防御性 guard，即便上游 ctx 错置也不会双计。
 - **回归测试**：`tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive`——同时把两个 flag 置 true，按 win_type 验证只计入一个。
 
-### H-2. yaku 的 RuleConfig 重载只有声明、没有实现
+### ~~H-2. yaku 的 RuleConfig 重载只有声明、没有实现~~ — **已修复（本次 commit）**
 
-- **位置**：`src/yaku.h:107-129`
-- **现象**：声明了 `evaluate_yaku/_chiitoitsu_/_kokushi_/find_best_yaku` 的 `const RuleConfig&` 重载，但 `yaku.cpp` 通篇只实现了不带 config 的版本。任何外部调用带 config 的版本都会 link error；目前没人调用，所以掩盖了。
-- **后果**：`RuleConfig.allow_double_yakuman` / `allow_multiple_yakuman` 等开关**对役种判定不生效**，只在 `score.cpp` 二次系数里改了。
-- **修复方向**：要么补全实现，要么删掉头文件中的多余声明并把 config 真正贯穿到 evaluation。
+- **位置**：`src/yaku.h:107-115`
+- **现象**：声明了 `evaluate_yaku/_chiitoitsu_/_kokushi_` 的 `const RuleConfig&` 重载，但 `yaku.cpp` 通篇只实现了不带 config 的版本。任何外部调用都会 link error；目前没人调用，所以隐蔽。
+- **决策**：审查 `RuleConfig` 全部字段，发现没有任何"yaku 时刻才生效"的字段（`allow_*_yakuman`/`enable_*_draw` 等都在 score / game 层使用），说明这些重载从一开始就是**伪扩展点**。直接删除悬空声明，`yaku.h` 也同步去掉 `#include "rule_config.h"`。日后若真要做 config-aware 役判定（开放食断、加役开关之类），再补完整实现把 config 贯穿。
+- **回归保护**：删除后 72/72 C++ + 36/36 Python 测试通过；编译器自身充当回归测试——任何残留调用立即 link error。
 
 ### ~~H-3. `end_round_win` 重复赋值，疑似合并残留~~ — **已修复 (commit 0a38b7b)**
 
@@ -157,11 +159,12 @@
   - 开放手玩家由于 `is_tenpai` 不感知副露而被 `is_furiten` 直接放行（type-1 退化为永远不振听）— **已修复**：随 C-2 改用 `is_tenpai(open_melds)` / `waiting_tiles(open_melds)`。
 - **剩余修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
 
-### H-6. 平和符数没有特判
+### ~~H-6. 平和符数没有特判~~ — **已修复（本次 commit）**
 
-- **位置**：`src/score.cpp:24-79`
+- **位置**：`src/score.cpp::calculate_score`（pinfu 覆写分支）
 - **现象**：注释承诺了 "pinfu tsumo = 20fu, pinfu ron = 30fu"，实现没做。平和自摸（门清+全顺+两面+将牌非役牌）：底符 20 + 自摸 +2 = 22 → 进位到 30。**正确应为 20 符**。
-- **修复方向**：在 `calculate_score` 判定平和后强制 `fu = (tsumo ? 20 : 30)`。
+- **修复方案**：在 `calculate_score` 计算完 fu 后扫一次 `yaku_result.eval.yakus`，若发现 Pinfu 就按 `win_type` 强制覆写：`Tsumo → 20`，`Ron → 30`。
+- **回归测试**：`tests/jsonl/scores.jsonl` 新增 3 条 pinfu 案例（子家 pinfu 自摸/荣和、庄家 pinfu 自摸），同时修正 5 条原本受此 bug 污染的旧 case（`expected_fu` 30 → 20，total_points 也按新 fu 重算）。
 
 ### H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄
 

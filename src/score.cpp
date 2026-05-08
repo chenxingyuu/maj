@@ -156,6 +156,18 @@ ScoreResult calculate_score(const BestYakuResult& yaku_result,
         sr.fu = calculate_fu(yaku_result.eval.yakus.empty() ?
                              Hand() : Hand(), // placeholder
                              yaku_result.decomposition, ctx, yaku_result.wait_type);
+
+        // 平和特判：calculate_fu 算出来的 pinfu tsumo = 20(底符) +2(自摸) =22 → 进位 30，
+        // 这是错误的。日麻规则规定平和自摸固定 20 符（不计自摸符），平和荣和固定 30 符（门清荣
+        // 和底符 30，无其它加符）。这里在 yakus 列表里发现 Pinfu 后就覆写。
+        bool has_pinfu = false;
+        for (const auto& yr : yaku_result.eval.yakus) {
+            if (yr.name == yaku_name(Yaku::Pinfu)) { has_pinfu = true; break; }
+        }
+        if (has_pinfu) {
+            sr.fu = (ctx.win_type == WinType::Tsumo) ? 20 : 30;
+        }
+
         sr.base_points = calculate_base_points(sr.han, sr.fu);
     }
 

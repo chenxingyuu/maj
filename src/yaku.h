@@ -2,7 +2,6 @@
 #include "hand.h"
 #include "meld.h"
 #include "tile.h"
-#include "rule_config.h"
 #include <vector>
 #include <string>
 
@@ -101,18 +100,19 @@ struct YakuEvaluation {
 };
 
 // 对一个具体的和牌分解（一般型）进行役种判定。
+//
+// 注：曾在此处声明过带 `const RuleConfig&` 的 4-参重载（chiitoitsu/kokushi 同类），
+// 但 yaku.cpp 从未实现，且当前 RuleConfig 没有任何 yaku-时刻才生效的字段
+// （`allow_*_yakuman`、`enable_*_draw` 等都在 score / game 层使用）。为避免悬空声
+// 明误导调用方触发 link error，已删除这些重载——若日后真要做配置驱动的役判定
+// （例：开放食断、加役开关），再补完整实现并把 config 真正贯穿。
 YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
                              const WinContext& ctx);
 
-YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
-                             const WinContext& ctx, const RuleConfig& config);
-
 // 七对子形态的役种判定。
 YakuEvaluation evaluate_chiitoitsu_yaku(const Hand& hand, const WinContext& ctx);
-YakuEvaluation evaluate_chiitoitsu_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
 // 国士无双形态的役种判定。
 YakuEvaluation evaluate_kokushi_yaku(const Hand& hand, const WinContext& ctx);
-YakuEvaluation evaluate_kokushi_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
 
 // 在所有可能的和牌分解中选择番数最高的那一种。
 struct BestYakuResult {
