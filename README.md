@@ -83,7 +83,7 @@
     - 庄家听牌则连庄，本场数 +1，否则换庄、本场数按规则更新。
   - **九种九牌流局（Kyuushukyuhai）**：
     - 起手 14 张中有 **9 种及以上幺九牌**（含字牌与断幺外数字端张），且尚未进行鸣牌；
-    - 玩家可主动宣告“九種九牌”，触发途中流局，`draw_type = "九種九牌"`，庄家连庄，本场数 +1。
+    - 玩家可主动宣告“九种九牌”，触发途中流局，`draw_type = "九种九牌"`，庄家连庄，本场数 +1。
   - **其他常见途中流局**（四风连打、四家立直、三家和等）**目前未实现**。
 
 - **役种与计分**
@@ -217,6 +217,16 @@ PYTHONPATH=. python -m mahjong.train \
   --device cpu
 ```
 
+### CLI Game (1 Human + 3 AI)
+
+```bash
+# 从项目根目录运行
+uv run maj-game --seed 42
+
+# 使用固定牌山（便于复现）
+uv run maj-game --seed 42 --wall-file apps/cli_game/examples/wall.txt
+```
+
 ### Use as Environment
 
 ```python
@@ -259,6 +269,11 @@ maj/
 │   └── agents/               # Agent implementations
 │       ├── random_agent.py
 │       └── rule_agent.py
+├── apps/                     # Application entry modules
+│   └── cli_game/             # CLI game app (migrated from maj-game)
+│       ├── main.py
+│       ├── client/
+│       └── examples/wall.txt
 └── tests/
     ├── cpp/                  # C++ unit tests (Google Test)
     └── python/               # Python tests (pytest)

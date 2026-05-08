@@ -25,6 +25,9 @@ dev = [
     "pytest",
 ]
 
+[project.scripts]
+maj-game = "apps.cli_game.main:main"
+
 [tool.scikit-build]
 cmake.args = ["-DBUILD_TESTS=OFF", "-DBUILD_PYTHON=ON"]
-wheel.packages = ["mahjong"]
+wheel.packages = ["mahjong", "apps"]
