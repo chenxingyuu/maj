@@ -34,6 +34,7 @@ void Game::reset() {
     round_number_ = 0;
     honba_ = 0;
     riichi_sticks_ = 0;
+    round_start_count_ = 0;
     for (int i = 0; i < 4; i++) {
         players_[i].score = config_.starting_points;
     }
@@ -46,6 +47,7 @@ void Game::reset_with_wall(const std::vector<int>& tiles) {
     round_number_ = 0;
     honba_ = 0;
     riichi_sticks_ = 0;
+    round_start_count_ = 1;  // reset_with_wall 自身相当于一次 round-start 注入。
     for (int i = 0; i < 4; i++) {
         players_[i].score = config_.starting_points;
     }
@@ -90,6 +92,7 @@ bool Game::is_red_dora(int tile_id) const {
 // -------- 一局（Round）的生命周期 --------
 // 开始一局。
 void Game::start_round() {
+    round_start_count_ += 1;
     // 重置牌山。
     wall_ = Wall();
     // 洗牌。

@@ -215,7 +215,8 @@ tiles: List[int] / numpy.ndarray[int]
             return doras;
         })
         .def("ron_waiting_tiles", &Game::ron_waiting_tiles)
-        .def("is_red_dora", &Game::is_red_dora);
+        .def("is_red_dora", &Game::is_red_dora)
+        .def("round_start_count", &Game::round_start_count);
 
     // Tile utility functions
     m.def("tile_type", &tile_type);

@@ -118,6 +118,10 @@ public:
     // 调试/客户端使用：在当前状态和振听规则下，该玩家可以荣和哪些牌种类（0..33）。
     std::vector<int> ron_waiting_tiles(int player) const;
 
+    // 测试探针：从首次 reset 开始，`start_round` 被调用过的总次数。
+    // 用于回归 C-4（流局回到 generate_call_actions 又走第二次 start_round）。
+    int round_start_count() const { return round_start_count_; }
+
     // 根据 RuleConfig 判定该 tile_id 是否为“红宝牌（赤ドラ）”。
     // 这里按 tile_index 的前 N 张副本视为红宝，从而支持 0..4 张红宝。
     bool is_red_dora(int tile_id) const;
@@ -147,6 +151,8 @@ private:
     bool first_uninterrupted_turn_ = true;
     int consecutive_kan_count_ = 0;
     int total_kan_count_ = 0;
+    // 仅用于测试观测：从最近一次 reset 起 `start_round` 被调用的次数。
+    int round_start_count_ = 0;
 
     // For call resolution after discard
     int call_check_player_ = -1;
