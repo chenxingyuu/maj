@@ -11,7 +11,7 @@
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
 | CRITICAL | 5 | **5** (C-1 ～ C-5) | **0** | 引擎在真实对局中无法正确进行/收敛——已全部修复 |
-| HIGH | 7 | **5** (H-1 ～ H-3, H-5, H-6) | **2** | H-4、H-7 仍待修 |
+| HIGH | 7 | **6** (H-1 ～ H-3, H-5 ～ H-7) | **1** | 仅 H-4（双家荣和）待修 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
 
@@ -29,6 +29,7 @@
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-6 | 平和符数没有特判 | `86e22d4` | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
 | H-5 | 振听：同巡 + 立直 + 自家河 + 开放手（C-2） | `0729006` | `tests/cpp/test_game.cpp::SameTurnFuritenAfterPass`、`RiichiFuritenPersistsAfterOwnDraw`；`tests/python/test_furiten_same_turn_riichi.py` |
+| H-7 | `calculate_hand_score` 用 `seat_wind==0` 隐式判庄，语义歧义 | _本次 commit_ | `tests/python/test_calculate_hand_score_dealer.py`（3 用例） |
 
 ---
 
@@ -170,11 +171,14 @@
 - **修复方案**：在 `calculate_score` 计算完 fu 后扫一次 `yaku_result.eval.yakus`，若发现 Pinfu 就按 `win_type` 强制覆写：`Tsumo → 20`，`Ron → 30`。
 - **回归测试**：`tests/jsonl/scores.jsonl` 新增 3 条 pinfu 案例（子家 pinfu 自摸/荣和、庄家 pinfu 自摸），同时修正 5 条原本受此 bug 污染的旧 case（`expected_fu` 30 → 20，total_points 也按新 fu 重算）。
 
-### H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄
+### ~~H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄~~ — **已修复（本次 commit）**
 
-- **位置**：`src/bindings.cpp:314`
-- **现象**：`is_dealer = (seat_wind == 0)`。设计上 `seat_wind` 相对庄家（0 = 自家庄）是对的，但用户传入的 `seat_wind` 字段语义在文档中没明确，"自风=东"既可能表达"我是东家"也可能表达"我自风是东风"。
-- **修复方向**：函数签名增加显式 `is_dealer` 入参；保留 `seat_wind` 仅用于役牌判定。
+- **位置**：`src/bindings.cpp::calculate_hand_score`
+- **现象**：`is_dealer = (seat_wind == 0)`。引擎内部 `seat_wind ∈ {0..3}`（0=东=庄）是自洽的，但 Python 调用方对该字段语义存在歧义——「自风=东风牌种」与「席位=东家」两种解读对应完全不同的点棒系数（庄家 6× / 子家 4×）。
+- **修复方案**：
+  - 函数签名新增可选 `is_dealer: Optional[bool]`。`None` 时按 `seat_wind == 0` 推导（旧调用者无感知）；显式给值则以参数为准。
+  - docstring 明确 `seat_wind / round_wind` 是席位序号 0..3，不是「自风牌种」。
+- **回归测试**：`tests/python/test_calculate_hand_score_dealer.py`：默认推导（庄家点数 > 子家）+ 显式 `is_dealer=False` 覆盖 `seat_wind=0` + 显式 `is_dealer=True` 覆盖 `seat_wind=1`，三组结果交叉验证一致。
 
 ---
 

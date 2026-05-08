@@ -256,16 +256,23 @@ tiles: List[int] / numpy.ndarray[int]
     });
 
     // Score calculation for a complete agari hand (14 tiles + context).
-    // hand_tiles: list of 14 tile_type IDs (0..33).
-    // open_melds: list of dicts {"type": "chi"|"pon"|"minkan"|"ankan"|"kakan", "tiles": [t1,t2,t3] or [t1..t4]}.
-    // is_dealer is derived from seat_wind: East (seat_wind==0) is dealer in 东南战.
-    // Returns (han, fu, base_points, total_points).
+    //
+    // 参数语义：
+    // - hand_tiles: 14 个 tile_type ID（0..33），含和牌张。
+    // - open_melds: 副露列表，每项 {"type": "chi"|"pon"|"minkan"|"ankan"|"kakan",
+    //   "tiles": [t1,t2,t3] 或 [t1..t4]}，t 为 tile_type。
+    // - round_wind / seat_wind: **席位序号**（0=东 / 1=南 / 2=西 / 3=北），
+    //   不是「自风牌种」（27..30）。yaku 评估里会和 kWindStart 相加映射到牌种。
+    // - is_dealer: 可选（None=默认）。None 时按 `seat_wind == 0` 自动推导（东家=庄家）；
+    //   显式给值时以参数为准，避免在「自风序号」与「庄家与否」之间产生隐式耦合的歧义。
+    // 返回：(han, fu, base_points, total_points)。
     m.def("calculate_hand_score", [](py::list hand_tiles, py::list open_melds, int win_tile,
                                       bool is_tsumo, int round_wind, int seat_wind,
                                       int honba, int riichi_sticks,
                                       bool is_riichi, bool is_double_riichi, bool is_ippatsu,
                                       bool is_tenhou, bool is_chiihou, bool is_rinshan,
-                                      bool is_chankan, bool is_haitei, bool is_houtei) {
+                                      bool is_chankan, bool is_haitei, bool is_houtei,
+                                      py::object is_dealer_obj) {
         if (py::len(hand_tiles) != 14) {
             throw std::runtime_error("hand_tiles must have exactly 14 elements");
         }
@@ -316,7 +323,10 @@ tiles: List[int] / numpy.ndarray[int]
         ctx.is_haitei = is_haitei;
         ctx.is_houtei = is_houtei;
 
-        bool is_dealer = (seat_wind == 0);  // 东家为庄
+        // None → 沿用历史默认（seat_wind==0 表示庄家）；显式 bool 时直接采用调用方意图。
+        bool is_dealer = is_dealer_obj.is_none()
+                             ? (seat_wind == 0)
+                             : py::cast<bool>(is_dealer_obj);
         BestYakuResult best = find_best_yaku(full_hand, ctx);
         ScoreResult sr = calculate_score(best, ctx, is_dealer, honba, riichi_sticks, RuleConfig{});
         return py::make_tuple(sr.han, sr.fu, sr.base_points, sr.total_points);
@@ -325,7 +335,8 @@ tiles: List[int] / numpy.ndarray[int]
        py::arg("honba") = 0, py::arg("riichi_sticks") = 0,
        py::arg("is_riichi") = false, py::arg("is_double_riichi") = false, py::arg("is_ippatsu") = false,
        py::arg("is_tenhou") = false, py::arg("is_chiihou") = false, py::arg("is_rinshan") = false,
-       py::arg("is_chankan") = false, py::arg("is_haitei") = false, py::arg("is_houtei") = false);
+       py::arg("is_chankan") = false, py::arg("is_haitei") = false, py::arg("is_houtei") = false,
+       py::arg("is_dealer") = py::none());
 
     // Constants
     m.attr("NUM_TILE_TYPES") = kNumTileTypes;
