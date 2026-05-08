@@ -11,7 +11,7 @@
 | 级别 | 总数 | 已修复 | 待修 | 说明 |
 |---|---|---|---|---|
 | CRITICAL | 5 | **5** (C-1 ～ C-5) | **0** | 引擎在真实对局中无法正确进行/收敛——已全部修复 |
-| HIGH | 7 | ½ (H-5 部分) | 6½ | 计分或规则违背日麻标准，影响正确性 |
+| HIGH | 7 | 2½ (H-1, H-3, H-5 部分) | 4½ | 计分或规则违背日麻标准，影响正确性 |
 | MEDIUM | 10 | 0 | 10 | RL 训练正确性、工程实践、文档/CI 漂移 |
 | LOW | 6 | 0 | 6 | 风格、防御式编程、易混淆命名 |
 
@@ -23,7 +23,9 @@
 | C-2 | `Hand::is_tenpai` 不感知副露 | `a8f780a` | `tests/cpp/test_hand.cpp::IsTenpaiWithOpenMeldsTrue`、`tests/python/test_open_hand_win.py::test_open_hand_can_reach_tenpai` |
 | C-3 | `do_draw` 在引发流局后破坏 phase | `2a581a6` | `tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step` |
 | C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | `2a581a6` | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
-| C-5 | `Wall::set_tiles` 不校验排列合法性 | _本次 commit_ | `tests/python/test_wall_validation.py`（7 用例） |
+| C-5 | `Wall::set_tiles` 不校验排列合法性 | `6ccb459` | `tests/python/test_wall_validation.py`（7 用例） |
+| H-1 | 海底/河底同条件，错置一番 | _本次 commit_ | `tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive` |
+| H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | _本次 commit_ | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -101,9 +103,9 @@
 
 ## HIGH
 
-### H-1. `is_haitei` 与 `is_houtei` 同条件设置
+### ~~H-1. `is_haitei` 与 `is_houtei` 同条件设置~~ — **已修复（本次 commit）**
 
-- **位置**：`src/game.cpp:1366-1376`
+- **位置**：`src/game.cpp:1355-1358`、`src/yaku.cpp:490-492 / 651-653`
 - **现象**：
 
   ```cpp
@@ -112,7 +114,10 @@
   ```
 
   海底摸月 = 自摸最后一张；河底捞鱼 = 荣和最后一张打出。当前在最后一巡的任意和牌都会**同时获得海底 + 河底两个役**（多 1 番）。
-- **修复方向**：分别按 `win_type == Tsumo` / `Ron` 设。
+- **修复方案**：
+  - `build_win_context` 按 `win_type` 拆分两条 flag：`is_haitei = wall_empty && win_type==Tsumo`，`is_houtei = wall_empty && win_type==Ron`。
+  - `yaku.cpp` 在加役前再做一次 win_type 防御性 guard，即便上游 ctx 错置也不会双计。
+- **回归测试**：`tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive`——同时把两个 flag 置 true，按 win_type 验证只计入一个。
 
 ### H-2. yaku 的 RuleConfig 重载只有声明、没有实现
 
@@ -121,20 +126,21 @@
 - **后果**：`RuleConfig.allow_double_yakuman` / `allow_multiple_yakuman` 等开关**对役种判定不生效**，只在 `score.cpp` 二次系数里改了。
 - **修复方向**：要么补全实现，要么删掉头文件中的多余声明并把 config 真正贯穿到 evaluation。
 
-### H-3. `end_round_win` 重复赋值，疑似合并残留
+### ~~H-3. `end_round_win` 重复赋值，疑似合并残留~~ — **已修复（本次 commit）**
 
-- **位置**：`src/game.cpp:1469-1473`
-- **现象**：
+- **位置**：`src/game.cpp:1448-1457`
+- **表面现象**：重复给 `score_changes[winner]` 赋同值，第二行注释却说 "loser"。
+- **隐藏的真实漏点**：`score.total_points` 包含 `riichi_bonus = riichi_sticks_ * deposit`（赢家应从池中拿到的部分），原代码却让点炮者承担整个 `total_points`：
 
   ```cpp
-  sr.round_result.score_changes[winner] = score.total_points;
-  // 设置放铳玩家应得的点数。
-  sr.round_result.score_changes[winner] = score.total_points;   // 第二次写 winner，注释却说 loser
-  sr.round_result.score_changes[loser] = -score.total_points;
+  sr.round_result.score_changes[loser] = -score.total_points;  // 含 riichi_bonus, 错!
   ```
 
-  功能上恰好不出错，但属于明显的合并冲突或 AI 改写残留。
-- **修复方向**：删掉重复行。
+  立直棒在宣告时已从立直玩家自身扣除入池，再让点炮者付一份相当于把 `riichi_bonus` 从场上抽走。**实测**：跑 80 个 seed 的完整对局，每出现一次"立直后被 ron"事件，四家终局总分就少 1000 点（80 个 seed 中 7 个出现漂移）。
+- **修复方案**：
+  - 删除重复行；
+  - 点炮者只承担 `score.total_points - riichi_bonus`，对应"基础点 *4 + 本场费"。立直池由赢家从牌池接收并清零。
+- **回归测试**：`tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan`——80 个 seed 跑到对局结束，断言 `sum(scores) + riichi_pot == 100000`。修复前 7 个 seed 漂移，修复后 0。
 
 ### H-4. 双家荣和（Double Ron）未支持
 

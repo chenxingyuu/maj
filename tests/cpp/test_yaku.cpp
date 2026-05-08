@@ -494,3 +494,43 @@ TEST(YakuTest, TenhouChiihouAndSituationalYaku) {
         EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Houtei));
     }
 }
+
+// BUGS.md H-1：海底摸月 / 河底捞鱼 在同一和牌上互斥。
+// build_win_context 当前会因 wall 空而同时设置两个 flag，导致 Tsumo 时多加一番"河底"
+// 或 Ron 时多加一番"海底"。yaku 评估侧应当按 win_type 自我守护：Tsumo 只允许 Haitei，
+// Ron 只允许 Houtei，即使两个 flag 都被错误置位也不应同时计入。
+TEST(YakuTest, HaiteiHouteiMutuallyExclusive) {
+    // 完整闭手：1m2m3m 4m5m6m 7m8m9m 1p2p3p 1s1s。
+    Hand h = make_hand({0,1,2, 3,4,5, 6,7,8, 9,10,11, 18,18});
+    EXPECT_TRUE(h.is_agari());
+
+    // Tsumo：即便上游错误把 is_houtei 也置 true，结果也只能拿到海底，不应有河底。
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Tsumo;
+        ctx.is_menzen = true;
+        ctx.is_haitei = true;
+        ctx.is_houtei = true;
+
+        auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("HaiteiHouteiTsumo", h, best, ctx);
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Haitei));
+        EXPECT_FALSE(has_yaku(best.eval.yakus, Yaku::Houtei));
+    }
+
+    // Ron：对称地，即便 is_haitei 也是 true，也只能拿到河底。
+    {
+        WinContext ctx;
+        ctx.win_tile = 18;
+        ctx.win_type = WinType::Ron;
+        ctx.is_menzen = true;
+        ctx.is_haitei = true;
+        ctx.is_houtei = true;
+
+        auto best = find_best_yaku(h, ctx);
+        debug_print_hand_yakus("HaiteiHouteiRon", h, best, ctx);
+        EXPECT_FALSE(has_yaku(best.eval.yakus, Yaku::Haitei));
+        EXPECT_TRUE(has_yaku(best.eval.yakus, Yaku::Houtei));
+    }
+}

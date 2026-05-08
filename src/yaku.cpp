@@ -486,10 +486,10 @@ YakuEvaluation evaluate_yaku(const Hand& hand, const WinDecomposition& dec,
     if (ctx.is_rinshan) result.add(Yaku::RinshanKaihou, 1);
     // Chankan 抢杠。
     if (ctx.is_chankan) result.add(Yaku::Chankan, 1);
-    // Haitei 海底摸月。
-    if (ctx.is_haitei) result.add(Yaku::Haitei, 1);
-    // Houtei 河底捞鱼。
-    if (ctx.is_houtei) result.add(Yaku::Houtei, 1);
+    // Haitei 海底摸月（仅自摸）。
+    if (ctx.is_haitei && ctx.win_type == WinType::Tsumo) result.add(Yaku::Haitei, 1);
+    // Houtei 河底捞鱼（仅荣和）。
+    if (ctx.is_houtei && ctx.win_type == WinType::Ron) result.add(Yaku::Houtei, 1);
 
     // Toitoi 对对和。
     if (all_koutsu(dec)) result.add(Yaku::Toitoi, 2);
@@ -647,10 +647,10 @@ YakuEvaluation evaluate_chiitoitsu_yaku(const Hand& hand, const WinContext& ctx)
     if (ctx.is_double_riichi) result.add(Yaku::DoubleRiichi, 2); // 两立直。
     if (ctx.is_ippatsu) result.add(Yaku::Ippatsu, 1);
     if (ctx.win_type == WinType::Tsumo && ctx.is_menzen) result.add(Yaku::MenzenTsumo, 1); // 门前清自摸和。
-    // Haitei 海底摸月。
-    if (ctx.is_haitei) result.add(Yaku::Haitei, 1);
-    // Houtei 河底捞鱼。
-    if (ctx.is_houtei) result.add(Yaku::Houtei, 1);
+    // Haitei 海底摸月（仅自摸）。
+    if (ctx.is_haitei && ctx.win_type == WinType::Tsumo) result.add(Yaku::Haitei, 1);
+    // Houtei 河底捞鱼（仅荣和）。
+    if (ctx.is_houtei && ctx.win_type == WinType::Ron) result.add(Yaku::Houtei, 1);
 
     if (all_tiles_tanyao(hand)) result.add(Yaku::Tanyao, 1); // 断么九。
 

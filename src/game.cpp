@@ -1351,10 +1351,11 @@ WinContext Game::build_win_context(int player, int win_tile_type, WinType win_ty
     ctx.is_double_riichi = players_[player].double_riichi;
     // 是否一发。
     ctx.is_ippatsu = players_[player].ippatsu;
-    // 是否海底捞月。
-    ctx.is_haitei = wall_.is_empty() || wall_.remaining() == 0;
-    // 是否河底捞鱼。
-    ctx.is_houtei = ctx.is_haitei;
+    // 是否海底捞月（自摸最后一张山牌）/ 河底捞鱼（荣和最后一张河牌）。
+    // 两者互斥：墙空时仅按 win_type 选其一。
+    bool wall_empty = wall_.is_empty() || wall_.remaining() == 0;
+    ctx.is_haitei = wall_empty && win_type == WinType::Tsumo;
+    ctx.is_houtei = wall_empty && win_type == WinType::Ron;
     // 是否天和。
     ctx.is_tenhou = (player == dealer() && turn_count_ <= 1 && first_uninterrupted_turn_ &&
                      win_type == WinType::Tsumo);
@@ -1448,11 +1449,12 @@ StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_til
     } else {
         // 添加放铳玩家。
         sr.round_result.losers.push_back(loser);
-        // 设置赢家应得的点数。
+        // 赢家收到 score.total_points = 基础点*4 + honba_bonus + riichi_bonus；
         sr.round_result.score_changes[winner] = score.total_points;
-        // 设置放铳玩家应得的点数。
-        sr.round_result.score_changes[winner] = score.total_points;
-        sr.round_result.score_changes[loser] = -score.total_points;
+        // 但 riichi_bonus 来自牌池（已在立直宣告时从立直玩家自身扣除并入池），
+        // 点炮者只承担"基础点 + 本场费"，不再额外为牌池埋单，否则点棒守恒会被破坏。
+        int riichi_bonus = riichi_sticks_ * config_.riichi_deposit;
+        sr.round_result.score_changes[loser] = -(score.total_points - riichi_bonus);
     }
 
     // 应用分数。
