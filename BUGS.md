@@ -28,7 +28,7 @@
 | H-2 | yaku.h 中 RuleConfig 重载只有声明 | `86e22d4` | 编译保护（删除悬空声明） |
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-6 | 平和符数没有特判 | `86e22d4` | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
-| H-5 | 振听：同巡 + 立直 + 自家河 + 开放手（C-2） | _本次 commit_ | `tests/cpp/test_game.cpp::SameTurnFuritenAfterPass`、`RiichiFuritenPersistsAfterOwnDraw`；`tests/python/test_furiten_same_turn_riichi.py` |
+| H-5 | 振听：同巡 + 立直 + 自家河 + 开放手（C-2） | `0729006` | `tests/cpp/test_game.cpp::SameTurnFuritenAfterPass`、`RiichiFuritenPersistsAfterOwnDraw`；`tests/python/test_furiten_same_turn_riichi.py` |
 
 ---
 
@@ -150,7 +150,7 @@
 - **现象**：`generate_call_actions` 中如果有多个 Ron 候选，只挑离打牌者最近的那个（head-bump 取头跳），不支持"二家和了同时支付"。
 - **修复方向**：增加 `RuleConfig.enable_double_ron` 开关，并在 `end_round_win` 中支持多名 winner 同时结算。
 
-### ~~H-5. 振听只实现了"自家舍牌振听"~~ — **已修复（同巡 + 立直 + 自家河 + 开放手）**
+### ~~H-5. 振听只实现了"自家舍牌振听"~~ — **已修复 (commit 0729006)（同巡 + 立直 + 自家河 + 开放手）**
 
 - **位置**：`src/player.h`（`furiten_same_turn` / `furiten_riichi_ron`）、`src/game.cpp`（`handle_pass`、`do_draw`、`is_furiten`）、`src/player.cpp`（`reset_for_round`）
 - **历史现象**：
