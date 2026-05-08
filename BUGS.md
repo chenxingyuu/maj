@@ -29,7 +29,7 @@
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-6 | 平和符数没有特判 | `86e22d4` | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
 | H-5 | 振听：同巡 + 立直 + 自家河 + 开放手（C-2） | `0729006` | `tests/cpp/test_game.cpp::SameTurnFuritenAfterPass`、`RiichiFuritenPersistsAfterOwnDraw`；`tests/python/test_furiten_same_turn_riichi.py` |
-| H-7 | `calculate_hand_score` 用 `seat_wind==0` 隐式判庄，语义歧义 | _本次 commit_ | `tests/python/test_calculate_hand_score_dealer.py`（3 用例） |
+| H-7 | `calculate_hand_score` 用 `seat_wind==0` 隐式判庄，语义歧义 | `5686734` | `tests/python/test_calculate_hand_score_dealer.py`（3 用例） |
 
 ---
 
@@ -171,7 +171,7 @@
 - **修复方案**：在 `calculate_score` 计算完 fu 后扫一次 `yaku_result.eval.yakus`，若发现 Pinfu 就按 `win_type` 强制覆写：`Tsumo → 20`，`Ron → 30`。
 - **回归测试**：`tests/jsonl/scores.jsonl` 新增 3 条 pinfu 案例（子家 pinfu 自摸/荣和、庄家 pinfu 自摸），同时修正 5 条原本受此 bug 污染的旧 case（`expected_fu` 30 → 20，total_points 也按新 fu 重算）。
 
-### ~~H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄~~ — **已修复（本次 commit）**
+### ~~H-7. `bindings.cpp::calculate_hand_score` 用 `seat_wind == 0` 判庄~~ — **已修复 (commit 5686734)**
 
 - **位置**：`src/bindings.cpp::calculate_hand_score`
 - **现象**：`is_dealer = (seat_wind == 0)`。引擎内部 `seat_wind ∈ {0..3}`（0=东=庄）是自洽的，但 Python 调用方对该字段语义存在歧义——「自风=东风牌种」与「席位=东家」两种解读对应完全不同的点棒系数（庄家 6× / 子家 4×）。
