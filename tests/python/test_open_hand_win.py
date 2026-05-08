@@ -38,10 +38,12 @@ def test_is_agari_with_open_melds_via_analyze_hand() -> None:
     counts[9] += 2
     assert sum(counts) == 11
 
-    shanten, _waits = mc.analyze_hand(counts, open_melds=1)
-    # 当前 analyze_hand 对 shanten 的下界是 0（听牌），不会返回 -1。
-    # 但 is_agari 应当能通过 Hand 接口返回 true——这里以 shanten==0 作为「听牌或更好」的下界。
-    assert shanten <= 0, f"3 mentsu + 1 jantai + 1 open meld 应当至少听牌，实际 shanten={shanten}"
+    shanten, _waits = mc.analyze_hand(counts, 1)
+    # `scan_regular_with_limit` 对副露场景在 has_jantai 时允许返回 -1（已和牌），
+    # 这里 3 面子 + 1 将 + 1 副露应当判定为已和牌。
+    assert shanten == -1, (
+        f"3 mentsu + 1 jantai + 1 open meld 应当判定为已和牌(-1)，实际 shanten={shanten}"
+    )
 
 
 # ------------------ Game-level：开放手能被引擎判定为听牌 ------------------

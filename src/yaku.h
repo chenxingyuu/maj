@@ -126,6 +126,8 @@ struct BestYakuResult {
 };
 
 BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx);
-BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx, const RuleConfig& config);
+// 副露感知版本：闭手 14-3N 张 + N 副露的和牌评分。
+// open_melds==0 时与无参版本等价。
+BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx, int open_melds);
 
 } // namespace mahjong

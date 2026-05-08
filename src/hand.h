@@ -57,16 +57,30 @@ public:
 
     // 是否听牌 / 是否已经和牌。
     bool is_tenpai() const { return shanten() == 0; }
+    // 是否听牌（带副露感知）：副露数为 N 时，闭手 13-3N 张能否变 12-3N+1 张和牌型。
+    bool is_tenpai(int open_melds) const {
+        return shanten_with_open_melds(open_melds) == 0;
+    }
+
     // 是否已经和牌（精确判断，会枚举 4 面子 + 1 将 / 七对子 / 国士无双）。
     bool is_agari() const;
+    // 带副露感知的和牌判定：闭手 14-3N 张配合 N 副露能否构成 4 面子 + 1 将牌。
+    // open_melds==0 时与 `is_agari()` 等价；open_melds>0 时仅一般型有效（七对/国士不可能）。
+    bool is_agari(int open_melds) const;
 
     // 当前闭手（未指定副露）的全部听牌种类。
     std::vector<int> waiting_tiles() const;
     // 在给定副露数的前提下的听牌种类。
     std::vector<int> waiting_tiles_with_open_melds(int open_melds) const;
+    // 与 `waiting_tiles_with_open_melds` 等价的便捷重载。
+    std::vector<int> waiting_tiles(int open_melds) const {
+        return waiting_tiles_with_open_melds(open_melds);
+    }
 
     // 将 14 张和牌分解成若干种「4 面子 + 1 将牌」的结构。
     std::vector<WinDecomposition> decompose() const;
+    // 闭手 14-3N 张 + N 副露时的「(4-N) 面子 + 1 将牌」分解集合。
+    std::vector<WinDecomposition> decompose(int open_melds) const;
 
 private:
     std::array<int, kNumTileTypes> tiles_{};

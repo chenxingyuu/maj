@@ -250,6 +250,17 @@ bool Hand::is_agari() const {
     return is_agari_regular_with_open(0);
 }
 
+// 副露感知的和牌判定。
+// open_melds==0 时回落到无副露版本；open_melds>0 时仅检查一般型（4-N 闭面子 + 1 将牌）。
+bool Hand::is_agari(int open_melds) const {
+    if (open_melds <= 0) return is_agari();
+    if (open_melds > 4) return false;
+    // 副露 N 时，闭手必须正好是 14 - 3N 张才可能成立。
+    int expected_total = 14 - 3 * open_melds;
+    if (total() != expected_total) return false;
+    return is_agari_regular_with_open(open_melds);
+}
+
 // 判断在给定副露数 open_melds 下，当前闭手是否能组成一般型 4 面子 + 1 将。
 bool Hand::is_agari_regular_with_open(int open_melds) const {
     std::copy(tiles_.begin(), tiles_.end(), work_.begin());
@@ -338,6 +349,9 @@ std::vector<int> Hand::waiting_tiles_with_open_melds(int open_melds) const {
 // -------- Win hand decomposition --------
 
 // 递归枚举所有和牌分解（4 面子 + 1 将牌）。
+// 注意：内部仅按「闭手剩余张数全部消耗 + 已有将牌」终止，对面子数无显式上限——
+// 外层 `decompose()` / `decompose(int)` 通过预算闭手张数（14 - 3N）来保证终止状态正好是
+// 4 面子 + 1 将牌（含 N 个副露视为已成立的面子）。
 void Hand::find_decompositions(int pos, std::vector<WinGroup>& current,
                                bool has_jantai,
                                std::vector<WinDecomposition>& results) const {
@@ -386,6 +400,23 @@ std::vector<WinDecomposition> Hand::decompose() const {
     std::copy(tiles_.begin(), tiles_.end(), work_.begin());
     std::vector<WinGroup> current;
     std::vector<WinDecomposition> results;
+    find_decompositions(0, current, false, results);
+    return results;
+}
+
+// 闭手 14-3N 张 + N 副露时的「(4-N) 面子 + 1 将牌」分解集合。
+// open_melds==0 时回落到 `decompose()`。
+std::vector<WinDecomposition> Hand::decompose(int open_melds) const {
+    if (open_melds <= 0) return decompose();
+    if (open_melds > 4) return {};
+    int expected_total = 14 - 3 * open_melds;
+    if (total() != expected_total) return {};
+
+    std::copy(tiles_.begin(), tiles_.end(), work_.begin());
+    std::vector<WinGroup> current;
+    std::vector<WinDecomposition> results;
+    // 复用同一个递归：因为闭手张数恰好是「(4-N) 面子 + 1 将牌」所需，
+    // find_decompositions 必然在消耗光所有张时停止，自然给出 (4-N) 面子。
     find_decompositions(0, current, false, results);
     return results;
 }

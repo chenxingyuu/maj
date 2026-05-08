@@ -1118,33 +1118,30 @@ StepResult Game::handle_kyushukyuhai() {
 // 检查是否可以自摸。
 bool Game::can_tsumo(int player) const {
     auto& p = players_[player];
-    // 若手牌总数不为 2，则返回 false。
+    int open_melds = static_cast<int>(p.melds.size());
+    // 闭手张数必须是 3n+2（含摸入牌），无论是否有副露。
     if (p.hand.total() % 3 != 2) return false;
-    // 若手牌不为和牌，则返回 false。
-    if (!p.hand.is_agari()) return false;
+    // 副露感知的和牌判定。
+    if (!p.hand.is_agari(open_melds)) return false;
     // 构建和牌上下文。
     WinContext ctx = build_win_context(player, tile_type(p.drawn_tile()), WinType::Tsumo);
     Hand full_hand = p.hand;
-    // 查找最佳役种。
-    auto best = find_best_yaku(full_hand, ctx);
-    // 若最佳役种的番数大于 0，则返回 true。
+    // 查找最佳役种（带副露数量）。
+    auto best = find_best_yaku(full_hand, ctx, open_melds);
     return best.eval.total_han > 0;
 }
 
 // 检查是否可以荣和。
 bool Game::can_ron(int player, int tile_type_id) const {
     auto& p = players_[player];
-    // 创建临时手牌。
+    int open_melds = static_cast<int>(p.melds.size());
     Hand temp = p.hand;
-    // 添加目标牌。
     temp.add(tile_type_id);
-    // 若临时手牌不为和牌，则返回 false。
-    if (!temp.is_agari()) return false;
-    // 构建和牌上下文。
+    // 副露感知的和牌判定。
+    if (!temp.is_agari(open_melds)) return false;
 
     WinContext ctx = build_win_context(player, tile_type_id, WinType::Ron);
-    auto best = find_best_yaku(temp, ctx);
-    // 若最佳役种的番数大于 0，则返回 true。
+    auto best = find_best_yaku(temp, ctx, open_melds);
     return best.eval.total_han > 0;
 }
 
@@ -1290,17 +1287,16 @@ bool Game::check_kyushukyuhai(int player) const {
 // 检查是否为振听。
 bool Game::is_furiten(int player) const {
     const auto& p = players_[player];
+    int open_melds = static_cast<int>(p.melds.size());
 
-    // 若玩家不处于听牌状态，则返回 false。
-    if (!p.hand.is_tenpai()) {
+    // 副露感知的听牌判定：开放手玩家也需要走振听检查。
+    if (!p.hand.is_tenpai(open_melds)) {
         return false;
     }
 
-    // 获取玩家当前真实的和牌种集合。
-    const auto waits = p.hand.waiting_tiles();
-    // 若等待牌集合为空，则返回 false。
+    // 获取玩家当前真实的和牌种集合（带副露感知）。
+    const auto waits = p.hand.waiting_tiles(open_melds);
     if (waits.empty()) {
-        // 理论上 tenpai 时应该有等待牌，这里防御性返回 false。
         return false;
     }
 
@@ -1332,16 +1328,14 @@ bool Game::is_furiten(int player) const {
 
 // 获取玩家可以荣和的等待牌种。
 std::vector<int> Game::ron_waiting_tiles(int player) const {
-    // 创建等待牌种集合。
     std::vector<int> waits;
-    // 遍历所有牌种。
+    // is_furiten 与 t 无关，提到循环外只算一次。
+    if (is_furiten(player)) return waits;
     for (int t = 0; t < kNumTileTypes; ++t) {
-        // 若可以荣和，且不为振听，则添加到等待牌种集合。
-        if (can_ron(player, t) && !is_furiten(player)) {
+        if (can_ron(player, t)) {
             waits.push_back(t);
         }
     }
-    // 返回等待牌种集合。
     return waits;
 }
 
@@ -1384,24 +1378,19 @@ WinContext Game::build_win_context(int player, int win_tile_type, WinType win_ty
 
 // 结束一局和牌。
 StepResult Game::end_round_win(int winner, int loser, bool is_tsumo, int win_tile) {
-    // 获取赢家。
     auto& wp = players_[winner];
-    // 获取和牌所用的牌的牌种类。
+    int open_melds = static_cast<int>(wp.melds.size());
     int win_tile_type = tile_type(win_tile);
-    // 创建全手牌。
     Hand full_hand = wp.hand;
-    // 若不是自摸，则添加和牌所用的牌。
     if (!is_tsumo) {
-        // 添加和牌所用的牌。
         full_hand.add(win_tile_type);
     }
 
-    // 构建和牌上下文。
     WinContext ctx = build_win_context(winner, win_tile_type,
                                        is_tsumo ? WinType::Tsumo : WinType::Ron);
 
-    // 查找最佳役种。
-    BestYakuResult best = find_best_yaku(full_hand, ctx);
+    // 查找最佳役种（带副露数）。
+    BestYakuResult best = find_best_yaku(full_hand, ctx, open_melds);
     // 获取庄家。
     bool is_dealer_win = (winner == dealer());
 
@@ -1512,35 +1501,30 @@ StepResult Game::end_round_draw(DrawReason reason) {
     sr.round_result.draw_type = draw_reason_to_string(reason);
 
     if (reason == DrawReason::Exhaustive) {
-        // 统计听牌玩家数。
+        // 副露感知的听牌判定：开放手玩家也按副露数走 shanten_with_open_melds。
+        auto player_is_tenpai = [&](int idx) {
+            const auto& pp = players_[idx];
+            return pp.hand.is_tenpai(static_cast<int>(pp.melds.size()));
+        };
+
         int tenpai_count = 0;
-        // 统计庄家是否听牌。
         bool dealer_tenpai = false;
-        // 遍历所有玩家。
         for (int i = 0; i < 4; i++) {
-            // 若该玩家听牌，则增加听牌玩家数。
-            if (players_[i].hand.is_tenpai()) {
+            if (player_is_tenpai(i)) {
                 tenpai_count += 1;
-                // 若该玩家为庄家，则设置庄家听牌。
                 if (i == dealer()) dealer_tenpai = true;
             }
         }
 
-        // 若听牌玩家数大于 0 且小于 4，则计算听牌玩家应得的点数。
+        // 听牌罚符（noten penalty）。
         if (tenpai_count > 0 && tenpai_count < 4) {
-            // 计算听牌玩家应得的点数。
             int pay_total = config_.exhaustive_draw_penalty;
-            // 计算听牌玩家应得的点数。
             int receive_each = pay_total / tenpai_count;
-            // 计算听牌玩家应得的点数。
             int pay_each = pay_total / (4 - tenpai_count);
             for (int i = 0; i < 4; i++) {
-                // 若该玩家听牌，则设置该玩家应得的点数。
-                if (players_[i].hand.is_tenpai()) {
-                    // 设置该玩家应得的点数。
+                if (player_is_tenpai(i)) {
                     sr.round_result.score_changes[i] = receive_each;
                 } else {
-                    // 设置该玩家应得的点数。
                     sr.round_result.score_changes[i] = -pay_each;
                 }
             }

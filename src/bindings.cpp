@@ -103,10 +103,11 @@ PYBIND11_MODULE(mahjong_cpp, m) {
         .def("is_menzen", &Player::is_menzen)
         .def("drawn_tile", &Player::drawn_tile)
         .def("is_tenpai", [](const Player& p) {
-            return p.hand.is_tenpai();
+            // 副露感知：开放手玩家也能正确报告是否听牌（BUGS.md C-2）。
+            return p.hand.is_tenpai(static_cast<int>(p.melds.size()));
         })
         .def("waiting_tiles", [](const Player& p) {
-            return p.hand.waiting_tiles();
+            return p.hand.waiting_tiles(static_cast<int>(p.melds.size()));
         })
         .def("get_hand_tiles", [](const Player& p) {
             return p.hand_tiles;

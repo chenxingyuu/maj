@@ -694,24 +694,30 @@ YakuEvaluation evaluate_kokushi_yaku(const Hand& hand, const WinContext& ctx) {
 // ---------- Find best yaku 选择最佳役种 ----------
 
 BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx) {
-    BestYakuResult best; // 最佳役种结果。
-    best.eval.total_han = 0; // 总番数。
+    return find_best_yaku(hand, ctx, /*open_melds=*/0);
+}
 
-    // Try regular decompositions
-    Hand full_hand = hand; // 全手牌。
-    auto decs = full_hand.decompose();
-    // 遍历所有和牌分解，选择最佳役种。
-    for (auto& dec : decs) { // 遍历所有和牌分解。
-        auto eval = evaluate_yaku(hand, dec, ctx); // 评估和牌分解的役种。
+BestYakuResult find_best_yaku(const Hand& hand, const WinContext& ctx, int open_melds) {
+    BestYakuResult best;
+    best.eval.total_han = 0;
+
+    // 一般型分解（带副露感知）。
+    Hand full_hand = hand;
+    auto decs = full_hand.decompose(open_melds);
+    for (auto& dec : decs) {
+        auto eval = evaluate_yaku(hand, dec, ctx);
         if (eval.total_han > best.eval.total_han ||
             (eval.has_yakuman && !best.eval.has_yakuman)) {
             best.eval = eval;
-            best.decomposition = dec; // 和牌分解。
-            best.wait_type = determine_wait_type(dec, ctx.win_tile); // 听牌形态。
-            best.is_chiitoitsu = false; // 是否为七对子形态。
-            best.is_kokushi = false; // 是否为国士无双形态。
+            best.decomposition = dec;
+            best.wait_type = determine_wait_type(dec, ctx.win_tile);
+            best.is_chiitoitsu = false;
+            best.is_kokushi = false;
         }
     }
+
+    // 七对子 / 国士无双形态仅在闭手 14 张（无副露）时成立。
+    if (open_melds > 0) return best;
 
     // Try chiitoitsu
     if (ctx.is_menzen) { // 是否门前清。
