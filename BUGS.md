@@ -24,8 +24,8 @@
 | C-3 | `do_draw` 在引发流局后破坏 phase | `2a581a6` | `tests/python/test_state_machine.py::test_phase_never_stays_at_round_start_after_step` |
 | C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | `2a581a6` | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
 | C-5 | `Wall::set_tiles` 不校验排列合法性 | `6ccb459` | `tests/python/test_wall_validation.py`（7 用例） |
-| H-1 | 海底/河底同条件，错置一番 | _本次 commit_ | `tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive` |
-| H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | _本次 commit_ | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
+| H-1 | 海底/河底同条件，错置一番 | `0a38b7b` | `tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive` |
+| H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -103,7 +103,7 @@
 
 ## HIGH
 
-### ~~H-1. `is_haitei` 与 `is_houtei` 同条件设置~~ — **已修复（本次 commit）**
+### ~~H-1. `is_haitei` 与 `is_houtei` 同条件设置~~ — **已修复 (commit 0a38b7b)**
 
 - **位置**：`src/game.cpp:1355-1358`、`src/yaku.cpp:490-492 / 651-653`
 - **现象**：
@@ -126,7 +126,7 @@
 - **后果**：`RuleConfig.allow_double_yakuman` / `allow_multiple_yakuman` 等开关**对役种判定不生效**，只在 `score.cpp` 二次系数里改了。
 - **修复方向**：要么补全实现，要么删掉头文件中的多余声明并把 config 真正贯穿到 evaluation。
 
-### ~~H-3. `end_round_win` 重复赋值，疑似合并残留~~ — **已修复（本次 commit）**
+### ~~H-3. `end_round_win` 重复赋值，疑似合并残留~~ — **已修复 (commit 0a38b7b)**
 
 - **位置**：`src/game.cpp:1448-1457`
 - **表面现象**：重复给 `score_changes[winner]` 赋同值，第二行注释却说 "loser"。
