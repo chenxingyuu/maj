@@ -25,9 +25,9 @@
 | C-4 | `generate_call_actions` 在空墙时双调用 `start_round` | `2a581a6` | `tests/python/test_state_machine.py::test_round_starts_exactly_once_per_round_transition` |
 | C-5 | `Wall::set_tiles` 不校验排列合法性 | `6ccb459` | `tests/python/test_wall_validation.py`（7 用例） |
 | H-1 | 海底/河底同条件，错置一番 | `0a38b7b` | `tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive` |
-| H-2 | yaku.h 中 RuleConfig 重载只有声明 | _本次 commit_ | 编译保护（删除悬空声明） |
+| H-2 | yaku.h 中 RuleConfig 重载只有声明 | `86e22d4` | 编译保护（删除悬空声明） |
 | H-3 | Ron 重复赋值 + 隐藏的"立直棒池被双扣"漏点 | `0a38b7b` | `tests/python/test_score_conservation.py::test_total_score_conserves_across_full_hanchan` |
-| H-6 | 平和符数没有特判 | _本次 commit_ | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
+| H-6 | 平和符数没有特判 | `86e22d4` | `tests/jsonl/scores.jsonl` 新增 3 条 pinfu 用例 + 修正 5 条原 pinfu-tsumo 案例 |
 | H-5（开放手部分） | 开放手玩家因 C-2 退化为永不振听 | `a8f780a` | 同 C-2 |
 
 ---
@@ -121,7 +121,7 @@
   - `yaku.cpp` 在加役前再做一次 win_type 防御性 guard，即便上游 ctx 错置也不会双计。
 - **回归测试**：`tests/cpp/test_yaku.cpp::HaiteiHouteiMutuallyExclusive`——同时把两个 flag 置 true，按 win_type 验证只计入一个。
 
-### ~~H-2. yaku 的 RuleConfig 重载只有声明、没有实现~~ — **已修复（本次 commit）**
+### ~~H-2. yaku 的 RuleConfig 重载只有声明、没有实现~~ — **已修复 (commit 86e22d4)**
 
 - **位置**：`src/yaku.h:107-115`
 - **现象**：声明了 `evaluate_yaku/_chiitoitsu_/_kokushi_` 的 `const RuleConfig&` 重载，但 `yaku.cpp` 通篇只实现了不带 config 的版本。任何外部调用都会 link error；目前没人调用，所以隐蔽。
@@ -159,7 +159,7 @@
   - 开放手玩家由于 `is_tenpai` 不感知副露而被 `is_furiten` 直接放行（type-1 退化为永远不振听）— **已修复**：随 C-2 改用 `is_tenpai(open_melds)` / `waiting_tiles(open_melds)`。
 - **剩余修复方向**：在 `Player` 上加 `temporary_furiten`、`riichi_furiten` 标志，由 `generate_call_actions` 的 Pass 与 `handle_riichi` 维护。
 
-### ~~H-6. 平和符数没有特判~~ — **已修复（本次 commit）**
+### ~~H-6. 平和符数没有特判~~ — **已修复 (commit 86e22d4)**
 
 - **位置**：`src/score.cpp::calculate_score`（pinfu 覆写分支）
 - **现象**：注释承诺了 "pinfu tsumo = 20fu, pinfu ron = 30fu"，实现没做。平和自摸（门清+全顺+两面+将牌非役牌）：底符 20 + 自摸 +2 = 22 → 进位到 30。**正确应为 20 符**。
